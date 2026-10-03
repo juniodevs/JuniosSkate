@@ -1,0 +1,58 @@
+# Compilacao e binarios
+/target/
+/bin/
+*.exe
+*.dll
+*.pdb
+*.obj
+
+# Dados e assets proprietarios do jogo (nunca subir para o git)
+/data/
+/assets/
+skate3-assets/
+/maps/*.skate
+!/maps/format-demo.skate
+*.big
+*.xex
+*.iso
+*.irradiance
+*.rwcmset
+!/crates/skate-data/tests/fixtures/retail-collision.rwcmset
+*.abin
+*.vlt
+*.stategraph
+
+# Modelos 3D e arquivos intermediarios
+*.glb
+!/mods/Skyline_Drive_Mod/*.glb
+!/sdk/examples/mario-kart/*.glb
+*.gltf
+*.fbx
+*.blend
+*.i64
+*.idb
+
+# Arquivos compactados
+*.zip
+!/mods/*.zip
+*.7z
+*.rar
+
+# Logs, caches e estado do instalador
+/logs/
+*.log
+CrashReports/
+__pycache__/
+*.pyc
+*.pyo
+setup.lock
+installation.json
+/.local/
+/settings/
+/mods/.cache/
+
+# Variaveis de ambiente e chaves
+.env
+.env.*
+*.pem
+*.key
