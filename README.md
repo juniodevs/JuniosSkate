@@ -84,6 +84,9 @@ O multiplayer funciona por conexão direta via UDP na porta **31030**, sem neces
 - **Gatilhos (LT / RT):** Grabs com a mão esquerda ou direita.
 - **Botões A / X:** Remada regular e goofy.
 - **Botão Y:** Subir e descer do skate (modo a pé).
+- **LB + D-Pad Baixo:** Define o Checkpoint / Session Marker individual daquela tela.
+- **LB + D-Pad Cima (ou LB + Back/Select):** Retorna imediatamente ao seu Checkpoint individual.
+- **Teclado (Checkpoint):** Tecla `C` (ou `1`) para marcar; Tecla `V` (ou `2`) para voltar ao checkpoint.
 - **Esc:** Abre o menu de pausa (gráficos, troca de mapa, multiplayer e dificuldade).
 - **F3:** Liga ou desliga o contador de FPS no canto da tela.
 

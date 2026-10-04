@@ -65,6 +65,40 @@ impl ControllerInput {
         (modifier, modifier && flags(1) & 0xff00_0000 != 0,
             modifier && flags(0) & 0xff00 != 0)
     }
+
+    pub(crate) fn session_marker_actions_for_slot(
+        &self,
+        slot: crate::splitscreen::ControllerSlot,
+        keys: Option<&bevy::input::ButtonInput<bevy::input::keyboard::KeyCode>>,
+    ) -> (bool, bool, bool) {
+        match slot {
+            crate::splitscreen::ControllerSlot::Gamepad(device) => {
+                if device >= DEVICE_SLOTS || self.status[device] != ControllerStatus::Ready {
+                    return (false, false, false);
+                }
+                let pad = &self.pads[device];
+                if pad.count() == 0 {
+                    return (false, false, false);
+                }
+                let flags = |i: usize| pad.records().get(i).map_or(0, |r| r[1]);
+                let modifier = flags(8) & 0xff00 != 0;
+                let set = modifier && flags(1) & 0xff00_0000 != 0;
+                let held = modifier && (flags(0) & 0xff00 != 0 || flags(5) & 0xff00 != 0);
+                (modifier, set, held)
+            }
+            crate::splitscreen::ControllerSlot::Keyboard => {
+                let Some(keys) = keys else {
+                    return (false, false, false);
+                };
+                let set = keys.just_pressed(bevy::input::keyboard::KeyCode::KeyC)
+                    || keys.just_pressed(bevy::input::keyboard::KeyCode::Digit1);
+                let held = keys.pressed(bevy::input::keyboard::KeyCode::KeyV)
+                    || keys.pressed(bevy::input::keyboard::KeyCode::Digit2);
+                let modifier = set || held;
+                (modifier, set, held)
+            }
+        }
+    }
     pub(crate) fn raw_input(&self) -> RawInput {
         self.status.iter().position(|s| *s == ControllerStatus::Ready)
             .map_or(RawInput::default(), |i| self.raw[i])

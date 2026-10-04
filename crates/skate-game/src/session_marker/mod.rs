@@ -99,11 +99,17 @@ fn update(
     mut skater: ResMut<SkaterRuntime>,
     validation: Res<validation::Validation>,
     replay: Res<crate::replay::Replay>,
+    split: Option<Res<crate::splitscreen::SplitScreen>>,
+    keys: Option<Res<ButtonInput<KeyCode>>>,
 ) {
     if replay.active {
         return;
     }
-    let (modifier, set, held) = input.session_marker_actions();
+    let (modifier, set, held) = if let Some(split) = split.as_ref() {
+        input.session_marker_actions_for_slot(split.controllers[0], keys.as_deref())
+    } else {
+        input.session_marker_actions()
+    };
     if session.blocked_until_release {
         if !modifier {
             session.blocked_until_release = false;

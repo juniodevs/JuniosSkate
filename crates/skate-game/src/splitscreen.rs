@@ -234,6 +234,21 @@ pub struct SplitPlayerRoot(pub usize); // 1, 2, 3
 #[derive(Component)]
 pub struct SplitCamera(pub usize); // 1, 2, 3
 
+#[derive(Clone, Copy, Debug)]
+pub struct ExtraMarker {
+    pub transform: skate_core::physics::skeleton_animation_record::AnimationPartTransform,
+    pub on_board: bool,
+    pub foot_forward: bool,
+}
+
+#[derive(Default, Debug)]
+pub struct ExtraPlayerMarkerState {
+    pub marker: Option<ExtraMarker>,
+    pub hold_elapsed: f32,
+    pub hold_fired: bool,
+    pub last_batch: u64,
+}
+
 pub struct ExtraPlayerSim {
     pub player_index: usize, // 1, 2, 3
     pub physics: crate::physics::GamePhysics,
@@ -243,6 +258,7 @@ pub struct ExtraPlayerSim {
     pub root_entity: Entity,
     pub camera_entity: Entity,
     pub animation: crate::animation::AnimationStatus,
+    pub marker: ExtraPlayerMarkerState,
 }
 
 #[derive(Resource, Default)]
@@ -363,6 +379,22 @@ fn sync_split_players(
         }
         let camera_entity = camera_cmd.id();
 
+        let mut initial_transform = [[0.0f32; 4]; 4];
+        for row in 0..3 {
+            initial_transform[row][..3].copy_from_slice(&spawn.basis.columns[row]);
+        }
+        initial_transform[3] = [
+            spawn.translation.x,
+            spawn.translation.y,
+            spawn.translation.z,
+            0.0,
+        ];
+        let initial_marker = ExtraMarker {
+            transform: initial_transform,
+            on_board: true,
+            foot_forward: true,
+        };
+
         sims.players.push(ExtraPlayerSim {
             player_index: i,
             physics,
@@ -372,6 +404,10 @@ fn sync_split_players(
             root_entity,
             camera_entity,
             animation: crate::animation::AnimationStatus::default(),
+            marker: ExtraPlayerMarkerState {
+                marker: Some(initial_marker),
+                ..default()
+            },
         });
         info!("SplitScreen: initialized Player {}", i + 1);
     }
@@ -408,6 +444,63 @@ fn step_split_players(
             sim.physics.animation_profile.physics_mode,
             sim.skater.player_input.physical.state.state_16,
         );
+        // Gerenciamento de Session Marker / Checkpoint individual para o jogador
+        let (sm_mod, sm_set, sm_held) = input.session_marker_actions_for_slot(
+            split.controllers[sim.player_index],
+            keys.as_deref(),
+        );
+
+        if sm_mod {
+            if sm_set && sim.marker.last_batch != input.consumed_batches {
+                let p = &sim.skater.player_input.physical;
+                let processed = &sim.skater.player_input.processed;
+                let on_board = p.state.category_12 != 500;
+                let deck = sim.physics.board.part_transforms()[skate_core::physics::board::BodyId::Deck.index()];
+                let mut transform = sim.skater.animated_skeleton.roots.animation_to_world;
+                if on_board {
+                    for row in 0..3 {
+                        transform[row][..3].copy_from_slice(&deck.basis.columns[row]);
+                    }
+                    transform[3] = [
+                        deck.translation.x,
+                        deck.translation.y + 0.2,
+                        deck.translation.z,
+                        0.0,
+                    ];
+                }
+                transform = crate::physics::facing_from_visual(
+                    transform,
+                    processed.flags_2468,
+                    processed.flags_2476,
+                    on_board,
+                );
+                let foot_forward = sim.skater.animation.foot_forward();
+                sim.marker.marker = Some(ExtraMarker {
+                    transform,
+                    on_board,
+                    foot_forward,
+                });
+            }
+
+            if sm_held {
+                sim.marker.hold_elapsed += 1.0 / 60.0;
+                if !sim.marker.hold_fired && sim.marker.hold_elapsed >= 0.15 {
+                    sim.marker.hold_fired = true;
+                    if let Some(target) = sim.marker.marker {
+                        let _ = sim.skater.player_input.request_teleport(target.transform);
+                        sim.skater.animation.restore_foot_forward(target.foot_forward);
+                        sim.skater.teleport_state.request_manual(target.transform, target.on_board);
+                    }
+                }
+            } else {
+                sim.marker.hold_elapsed = 0.0;
+                sim.marker.hold_fired = false;
+            }
+        } else {
+            sim.marker.hold_elapsed = 0.0;
+            sim.marker.hold_fired = false;
+        }
+        sim.marker.last_batch = input.consumed_batches;
 
         let _ = crate::physics::advance_skater_frame(
             &mut sim.physics,
