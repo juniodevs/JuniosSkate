@@ -107,7 +107,7 @@ pub(crate) struct GamePhysics {
     grind_materials: grind_materials::GrindMaterials,
     offboard_grab_scene: offboard::grab_scene::Registry,
     pub(crate) settings: PhysicsSettings,
-    animation_profile: animation_phase::AnimationProfile,
+    pub(crate) animation_profile: animation_phase::AnimationProfile,
     query: WorldContactSettings,
     retention: ContactRetentionSettings,
     pub ticks: u64,
@@ -265,6 +265,51 @@ impl GamePhysics {
         Self::load_world_difficulty(asset_root, ground::Terrain::Course, map, difficulty)
     }
 
+    pub(crate) fn clone_for_player(
+        &self,
+        asset_root: &std::path::Path,
+        spawn: RetailAffineTransform,
+    ) -> Result<Self, String> {
+        let data = crate::custom_difficulty::load_collections(asset_root)?;
+        let settings = PhysicsSettings::load(&data)?;
+        let board = BoardRuntime::new(
+            settings.masses,
+            settings.authored,
+            spawn,
+            settings.step.simulation,
+            BoardMotion::Active,
+        );
+        let world = self.world.clone();
+        let grind_world = std::sync::Arc::clone(&self.grind_world);
+        let grind_materials = grind_materials::GrindMaterials::new(&settings);
+        let offboard_grab_scene =
+            offboard::grab_scene::Registry::new(&world, Vec::new(), Vec::new())?;
+        let processed_flags_2468 = 0x2000;
+        let riding = RidingOutputs::load(&data, &board, processed_flags_2468)?;
+        Ok(Self {
+            network_proxies: network::Proxies::default(),
+            network_active: false,
+            network_contacts: 0,
+            clock: clock::SimulationClock::default(),
+            board,
+            riding,
+            world,
+            grind_world,
+            grind_materials,
+            offboard_grab_scene,
+            settings,
+            animation_profile: self.animation_profile.clone(),
+            query: self.query,
+            retention: self.retention,
+            ticks: 0,
+            contact_count: 0,
+            failed: false,
+            exchange: SimulationExchange::new(0),
+            processed_flags_2468,
+            board_wiping_out: false,
+        })
+    }
+
     fn load_world_difficulty(asset_root: &std::path::Path, terrain: ground::Terrain, map: Option<&skate_data::skate_map::SkateMap>, difficulty: crate::difficulty::Difficulty) -> Result<Self, String> {
         let data = crate::custom_difficulty::load_collections(asset_root)?;
         let settings = PhysicsSettings::load(&data)?;
@@ -404,6 +449,18 @@ impl Plugin for PhysicsPlugin {
             .add_systems(FixedUpdate, advance.in_set(SimulationSet::Physics))
             .add_systems(Update, present.in_set(FrameSet::Physics));
     }
+}
+
+pub(crate) fn advance_skater_frame(
+    physics: &mut GamePhysics,
+    skater: &mut SkaterRuntime,
+    controls: &mut PlayerControls,
+    graphs: &crate::graph_runtime::StockGraphs,
+    actions: &mut dyn skate_core::input::controller::ActionMap,
+    input_available: bool,
+    camera: &mut crate::camera::CameraRuntime,
+) -> Result<(), String> {
+    frame::advance(physics, skater, controls, graphs, actions, input_available, camera)
 }
 
 pub(crate) fn advance(

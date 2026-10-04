@@ -82,6 +82,29 @@ impl ControllerInput {
         GameplayActions::from_pad(&self.pads[device])
     }
 
+    pub(crate) fn tick(&self) -> u64 {
+        self.tick
+    }
+
+    pub(crate) fn tick_input_for_slot(&self, slot: usize) -> TickInput {
+        let ready = self.status.get(slot).copied() == Some(ControllerStatus::Ready);
+        let actions = if ready && slot < DEVICE_SLOTS {
+            GameplayActions::from_pad(&self.pads[slot])
+        } else {
+            GameplayActions::from_values([0.0; 18])
+        };
+        TickInput::new(self.tick, actions, ready)
+    }
+
+    pub(crate) fn pad_actions(&self, slot: usize) -> (GameplayActions, bool) {
+        let ready = self.status.get(slot).copied() == Some(ControllerStatus::Ready);
+        if ready && slot < DEVICE_SLOTS {
+            (GameplayActions::from_pad(&self.pads[slot]), true)
+        } else {
+            (GameplayActions::from_values([0.0; 18]), false)
+        }
+    }
+
     pub(super) fn tick_input(&self) -> TickInput {
         let device = self
             .status

@@ -140,6 +140,7 @@ pub(crate) fn build(
     crate::teleport_menu::install(&mut app);
     app.add_plugins(crate::updater::UpdaterPlugin);
     app.add_plugins(crate::multiplayer::MultiplayerPlugin);
+    app.add_plugins(crate::splitscreen::SplitScreenPlugin);
     app.add_plugins(crate::scoring_hud::ScoringHudPlugin);
     app.add_plugins(crate::debug_cam::DebugCamPlugin);
     app.add_systems(Last, crate::crash_context::sample);

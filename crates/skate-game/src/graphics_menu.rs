@@ -99,6 +99,7 @@ pub(crate) struct Menu {
     map_detail: bool,
     destinations: Vec<crate::teleport_menu::Destination>,
     pending_travel: Option<(Option<PathBuf>, [[f32; 4]; 4])>,
+    pub(crate) split_player_count: usize,
 }
 impl Menu {
     #[cfg(test)]
@@ -139,7 +140,14 @@ impl Menu {
                 2 => vec![5,7,10],
                 3 => vec![0,1,10],
                 4 => (20..27).chain([10]).collect(),
-                _ => vec![2,6,13,14,15],
+                5 => {
+                    let mut r = vec![40];
+                    if self.split_player_count >= 2 { r.push(41); }
+                    for i in 0..self.split_player_count { r.push(42 + i); }
+                    r.push(10);
+                    r
+                }
+                _ => vec![2,6,13,14,15,16],
             }};
         }
         match self.section {
@@ -172,7 +180,7 @@ impl Menu {
 }
 
 #[derive(Resource)]
-struct SceneTarget(Handle<Image>);
+pub(crate) struct SceneTarget(pub(crate) Handle<Image>);
 #[derive(Resource)]
 struct FramePacer(Instant);
 #[derive(Component)]
@@ -288,7 +296,7 @@ fn setup(
                 body.spawn((Text::new(""),MenuSubtitle,TextFont {font_size:16.,..default()},TextColor(Color::srgb(0.65,0.72,0.72))));
                 body.spawn((Node {height:px(3),width:px(64),margin:UiRect::bottom(px(10)),..default()},BackgroundColor(Color::srgb(0.78,0.96,0.3))));
                 body.spawn((MenuScroll,ScrollPosition::default(),Node {flex_grow:1.,min_height:px(0),overflow:Overflow::scroll_y(),flex_direction:FlexDirection::Column,row_gap:px(8),..default()})).with_children(|list| {
-                    for i in (0..4).chain(300..337).chain(4..10).chain(11..16).chain(20..27).chain([10]).chain(200..264).chain([50,51]).chain(1000..1000+maps.len()).chain(1_000_000..1_000_000+destinations.len()) {
+                    for i in (0..4).chain(300..337).chain(4..10).chain(11..17).chain(20..27).chain(40..47).chain([10]).chain(200..264).chain([50,51]).chain(1000..1000+maps.len()).chain(1_000_000..1_000_000+destinations.len()) {
                         list.spawn((Button,MenuRow(i),Node {flex_direction:if (300..335).contains(&i) {FlexDirection::Column} else {FlexDirection::Row},width:percent(100),min_height:px(56),flex_shrink:0.,padding:UiRect::axes(px(18),px(12)),align_items:AlignItems::Center,border_radius:BorderRadius::all(px(4)),..default()},BackgroundColor(Color::srgb(0.075,0.09,0.095))))
                             .with_children(|row| {
                                 row.spawn((MenuLabel(i),Text::new(""),TextFont {font_size:18.,..default()},TextColor(Color::WHITE)));
@@ -320,6 +328,7 @@ fn setup(
         multiplayer: false,
         browser: false, network_page: 0, browser_count: 0,
         daylight: false, section: 0, custom_sections: Vec::new(), map_detail: false, destinations, pending_travel: None,
+        split_player_count: 1,
     });
 }
 fn cycle<T: PartialEq + Copy>(values: &[T], value: T, direction: i32) -> T {
@@ -343,9 +352,11 @@ fn refresh_sections(mods: Res<crate::modding::Mods>, mut menu: ResMut<Menu>) {
 pub(crate) fn interact(
     mut config: ResMut<crate::config::Config>,
     mut transition: ResMut<crate::map_transition::MapTransition>,
-    mut customiser: ResMut<crate::customiser::Customiser>,
-    mut custom_models: ResMut<crate::custom_models::CustomModels>,
-    nav: Res<crate::customiser::Navigation>,
+    (mut customiser, mut custom_models, nav): (
+        ResMut<crate::customiser::Customiser>,
+        ResMut<crate::custom_models::CustomModels>,
+        Res<crate::customiser::Navigation>,
+    ),
     mut physics: ResMut<crate::physics::GamePhysics>,
     keys: Res<ButtonInput<KeyCode>>,
     mut menu: ResMut<Menu>,
@@ -357,6 +368,7 @@ pub(crate) fn interact(
     mut updater: ResMut<crate::updater::Updater>,
     travel: Res<crate::teleport_menu::Travel>,
     mut mods: ResMut<crate::modding::ModMenu>,
+    (mut split, controller_input): (ResMut<crate::splitscreen::SplitScreen>, Option<Res<crate::input::ControllerInput>>),
 ) {
     if transition.busy() {
         menu.open = true;
@@ -368,7 +380,10 @@ pub(crate) fn interact(
     }
     if keys.just_pressed(KeyCode::Escape) || nav.pressed & 0x10 != 0 || (menu.open && nav.pressed & 0x2000 != 0) {
         if menu.open && menu.multiplayer && (menu.browser || menu.network_page != 0) {
-            menu.browser = false; if menu.network_page==1 {menu.browser=true;menu.network_page=0;menu.selected=8;} else {let from_debug=menu.network_page==4;menu.network_page = 0; menu.selected = if from_debug {15} else {2};}
+            menu.browser = false;
+            if menu.network_page==1 {menu.browser=true;menu.network_page=0;menu.selected=8;}
+            else if menu.network_page==5 {menu.network_page = 0; menu.selected = 16;}
+            else {let from_debug=menu.network_page==4;menu.network_page = 0; menu.selected = if from_debug {15} else {2};}
         } else if menu.open && menu.map_detail {
             menu.map_detail = false;
             menu.selected = 1000 + menu.selected_map;
@@ -423,7 +438,10 @@ pub(crate) fn interact(
         if keys.just_pressed(KeyCode::ArrowDown) || nav.pressed & 2 != 0 {
             menu.selected = visible[(index + 1) % rows];
         }
-        let adjustable = (menu.section == 1 && menu.difficulty == Difficulty::Custom && (300..335).contains(&menu.selected)) || (menu.daylight && menu.selected < 3) || (!menu.multiplayer && !menu.daylight && menu.selected < 4);
+        let adjustable = (menu.section == 1 && menu.difficulty == Difficulty::Custom && (300..335).contains(&menu.selected))
+            || (menu.daylight && menu.selected < 3)
+            || (!menu.multiplayer && !menu.daylight && menu.selected < 4)
+            || (menu.multiplayer && menu.network_page == 5 && (40..46).contains(&menu.selected));
         if adjustable && (keys.just_pressed(KeyCode::ArrowLeft) || nav.pressed & 4 != 0) {
             action = Some((menu.selected, -1));
         }
@@ -537,11 +555,38 @@ pub(crate) fn interact(
                     exit.write(AppExit::Success);
                 }
                 10 => {
-                    if menu.network_page==1 {menu.browser=true;menu.network_page=0;menu.selected=8;} else {let from_debug=menu.network_page==4;menu.network_page = 0; menu.selected = if from_debug {15} else {2};}
+                    if menu.network_page==1 {menu.browser=true;menu.network_page=0;menu.selected=8;}
+                    else if menu.network_page==5 {menu.network_page = 0; menu.selected = 16;}
+                    else {let from_debug=menu.network_page==4;menu.network_page = 0; menu.selected = if from_debug {15} else {2};}
                 }
                 13 => { menu.network_page = 2; menu.selected = 7; }
                 14 => { menu.network_page = 3; menu.selected = 0; }
                 15 => { menu.network_page = 4; menu.selected = 20; }
+                16 => { menu.network_page = 5; menu.selected = 40; }
+                40 => {
+                    let next = if direction == 0 {
+                        if split.player_count >= 4 { 1 } else { split.player_count + 1 }
+                    } else {
+                        (split.player_count as i32 + direction).clamp(1, 4) as usize
+                    };
+                    split.player_count = next;
+                    menu.split_player_count = next;
+                }
+                41 => {
+                    split.horizontal_split_2p = !split.horizontal_split_2p;
+                }
+                42 => {
+                    split.controllers[0] = split.controllers[0].cycle_available(direction, controller_input.as_deref());
+                }
+                43 => {
+                    split.controllers[1] = split.controllers[1].cycle_available(direction, controller_input.as_deref());
+                }
+                44 => {
+                    split.controllers[2] = split.controllers[2].cycle_available(direction, controller_input.as_deref());
+                }
+                45 => {
+                    split.controllers[3] = split.controllers[3].cycle_available(direction, controller_input.as_deref());
+                }
                 _ => {}
             }
         } else {
@@ -676,6 +721,7 @@ fn labels(
     mut status: Single<&mut Text, With<StatusLabel>>,
     debug: (Res<crate::modding::Mods>, Res<crate::physics::GamePhysics>, Res<crate::multiplayer::appearance::Appearances>),
     mut buttons: Query<(&MenuRow, &Interaction, &mut BackgroundColor, &mut Node), Without<MenuRoot>>,
+    (split, controller_input): (Res<crate::splitscreen::SplitScreen>, Option<Res<crate::input::ControllerInput>>),
 ) {
     root.display = if menu.open && !travel.open && !customiser.open && !custom_models.open && !mods.open {
         Display::Flex
@@ -698,7 +744,8 @@ fn labels(
                 (1,true) => "JOIN A FRIEND", (1,false) => "Select the field, type your friend's IP:PORT or Steam code, then choose Join session.",
                 (2,true) => "PLAYER & SESSION", (2,false) => "Select your name to edit it. Leave your current session here.",
                 (4,true) => "MULTIPLAYER DEBUG", (4,false) => "Live network and mod diagnostics. Scroll or use Up/Down to inspect.",
-                (3,true) => "DIRECT P2P / LAN", (_,false) => "Host or join a P2P / LAN direct IP session without Steam.",
+                (3,true) => "DIRECT P2P / LAN", (3,false) => "Host or join a P2P / LAN direct IP session without Steam.",
+                (5,true) => "TELA DIVIDIDA / SPLIT-SCREEN", (5,false) => "Jogue local com ate 4 jogadores dividindo a tela. Escolha o controle de cada um.",
                 _ => "MULTIPLAYER",
             }
         } else if title { SECTIONS.get(menu.section).map_or_else(||menu.custom_sections.get(menu.section-SECTIONS.len()).map_or("",|(n,_)|n.as_str()),|s|s.0) } else { SECTIONS.get(menu.section).map_or("Choose an activity.",|s|s.1) }.into();
@@ -785,7 +832,23 @@ fn labels(
                 13 => "Player & session".into(),
                 14 => "Advanced / local testing".into(),
                 15 => "Debug".into(),
-                _ => "<  Multiplayer".into(),
+                16 => format!("Tela dividida (Split-screen)        [{}]", match split.player_count {
+                    1 => "Desativado",
+                    2 => "2 Jogadores",
+                    3 => "3 Jogadores",
+                    4 => "4 Jogadores",
+                    _ => "Ativo",
+                }),
+                40 => format!("Jogadores na tela               {}", match split.player_count {
+                    1 => "1 (Desativado / Solo)".to_string(),
+                    n => format!("{n} Jogadores"),
+                }),
+                41 => format!("Divisao 2 Jogadores             {}", if split.horizontal_split_2p { "Horizontal (Cima / Baixo)" } else { "Vertical (Lado a Lado)" }),
+                42 => format!("Controle Jogador 1 (Tela 1)     {}", split.controllers[0].label_with_input(controller_input.as_deref())),
+                43 => format!("Controle Jogador 2 (Tela 2)     {}", split.controllers[1].label_with_input(controller_input.as_deref())),
+                44 => format!("Controle Jogador 3 (Tela 3)     {}", split.controllers[2].label_with_input(controller_input.as_deref())),
+                45 => format!("Controle Jogador 4 (Tela 4)     {}", split.controllers[3].label_with_input(controller_input.as_deref())),
+                _ => "<  Voltar para Multiplayer".into(),
             }
         } else {
             match label.0 {
@@ -822,6 +885,11 @@ fn labels(
         format!("{} {}\nGameplay is paused. Please wait.", ["|", "/", "-", "\\"][(time.elapsed_secs() * 4.) as usize % 4], transition.label())
     } else if menu.multiplayer && menu.network_page == 4 {
         "Diagnostics stay in this menu; gameplay shows names and ping only.".into()
+    } else if menu.multiplayer && menu.network_page == 5 {
+        format!(
+            "Conecte os controles USB/XInput ou use Teclado. Cada tela roda com fisica e camera proprias.\nTotal ativo: {} jogador(es). Pressione ESC para jogar.",
+            split.player_count
+        )
     } else if menu.browser {
         net.browser_status.clone()
     } else if menu.multiplayer {
@@ -1005,13 +1073,14 @@ mod tests {
             path: PathBuf::new(), difficulty: Difficulty::Easy, custom:Tuning::default(), custom_defaults:Tuning::default(), custom_apply:false, custom_dirty:false, status: String::new(),
             maps: (0..40).map(|i| crate::map_library::Entry { label: format!("Map {i}"), path: None }).collect(),
             selected_map: 0, multiplayer: false, browser: false, network_page: 0, browser_count: 0, daylight: false, section: 0, custom_sections: Vec::new(), map_detail: false, destinations: Vec::new(), pending_travel: None,
+            split_player_count: 1,
         };
         for section in 0..SECTIONS.len() {
             menu.select_section(section);
             let rows = menu.rows();
             assert!(rows.contains(&menu.selected));
             assert!(rows.windows(2).all(|pair| pair[0] < pair[1]));
-            assert!(rows.iter().all(|id| *id < 16 || *id >= 1000));
+            assert!(rows.iter().all(|id| *id <= 16 || *id >= 1000));
         }
         menu.select_section(1);
         assert_eq!(menu.rows(),vec![3,8,10]);
@@ -1034,7 +1103,9 @@ mod tests {
         assert!(menu.rows().is_empty());
         menu.select_section(3);
         assert!(menu.multiplayer);
-        assert_eq!(menu.rows(), vec![2,6,13,14,15]);
+        assert_eq!(menu.rows(), vec![2,6,13,14,15,16]);
+        menu.network_page = 5;
+        assert_eq!(menu.rows(), vec![40,42,10]);
         menu.network_page = 4;
         assert_eq!(menu.rows(), (20..27).chain([10]).collect::<Vec<_>>());
         menu.network_page = 1;

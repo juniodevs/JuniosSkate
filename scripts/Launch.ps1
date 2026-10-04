@@ -13,6 +13,12 @@ try {
     # Start-Process ArgumentList arrays split on spaces on Windows PowerShell 5.1.
     # Pass one quoted command-line string so paths under "Ethans Desktop 2.0" stay intact.
     $assetsPath = Join-Path $ProjectRoot 'assets'
+    if (-not (Test-Path -LiteralPath (Join-Path $assetsPath 'private/skater.glb'))) {
+        $candidate = Get-ChildItem -Path (Join-Path $ProjectRoot 'skate3-assets/installations/*/assets') -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($candidate -and (Test-Path -LiteralPath (Join-Path $candidate.FullName 'private/skater.glb'))) {
+            $assetsPath = $candidate.FullName
+        }
+    }
     if (-not (Test-Path -LiteralPath $assetsPath)) {
         throw @"
 Prepared assets folder is missing:

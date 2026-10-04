@@ -51,6 +51,7 @@ mod replay;
 mod world;
 mod grind_world;
 mod skate_world;
+pub(crate) mod splitscreen;
 
 fn main() -> bevy::app::AppExit {
     match updater::recover() {

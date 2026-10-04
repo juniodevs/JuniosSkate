@@ -68,6 +68,13 @@ O multiplayer funciona por conexão direta via UDP na porta **31030**, sem neces
   2. No campo de conexão, digite o IP e porta do anfitrião (exemplo: `25.42.12.99:31030` ou `192.168.1.15:31030`).
   3. Clique em **Join Session**.
 
+- **Tela Dividida (Splitscreen Local até 4 Jogadores):**
+  1. Aperte `Esc` e selecione **Multiplayer**.
+  2. Vá em **Tela Dividida (Local)**.
+  3. Escolha o número de jogadores (1 a 4).
+  4. Para 2 jogadores, escolha entre corte vertical ou horizontal.
+  5. Defina o controle de cada tela (Controles 1 a 4 via XInput ou Teclado).
+
 ---
 
 ## Controles e Atalhos

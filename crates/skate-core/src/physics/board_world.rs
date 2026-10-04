@@ -117,6 +117,7 @@ pub trait ExternalQueries: Send + Sync {
 
 /// World geometry remains in supplied order. Each query reuses output storage;
 /// the returned contacts are valid until the next mutable call.
+#[derive(Clone)]
 pub struct BoardWorld {
     triangles: Vec<WorldTriangle>,
     external: Option<std::sync::Arc<dyn ExternalQueries>>,
