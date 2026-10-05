@@ -78,7 +78,7 @@ impl GraphicsSettings {
 #[derive(Resource)]
 pub(crate) struct Menu {
     pub(crate) open: bool,
-    selected: usize,
+    pub(crate) selected: usize,
     settings: GraphicsSettings,
     path: PathBuf,
     difficulty: Difficulty,
@@ -94,7 +94,7 @@ pub(crate) struct Menu {
     network_page: u8,
     browser_count: usize,
     daylight: bool,
-    section: usize,
+    pub(crate) section: usize,
     custom_sections: Vec<(String, Vec<(String,String,String)>)>,
     map_detail: bool,
     destinations: Vec<crate::teleport_menu::Destination>,
@@ -278,37 +278,39 @@ fn setup(
     commands.spawn((MenuRoot, MenuLayoutRoot, UiTargetCamera(output), GlobalZIndex(10), Node {
         display: Display::None, width:percent(100), height:percent(100), align_items:AlignItems::Center,
         justify_content:JustifyContent::Center, position_type:PositionType::Absolute, ..default()
-    }, BackgroundColor(Color::srgba(0.015,0.02,0.025,0.90)))).with_children(|root| {
+    }, BackgroundColor(Color::srgba(0.012,0.016,0.022,0.85)))).with_children(|root| {
         root.spawn((Node { width:px(1180), height:px(700), flex_shrink:0., padding:UiRect::all(px(24)), column_gap:px(28), ..default() },
-            BackgroundColor(Color::srgb(0.035,0.045,0.05)))).with_children(|panel| {
-            panel.spawn(Node { width:px(210), flex_shrink:0., flex_direction:FlexDirection::Column, row_gap:px(8), overflow:Overflow::scroll_y(), ..default() }).with_children(|rail| {
-                rail.spawn((Text::new("SKATE / 3"),TextFont {font_size:30.,..default()},TextColor(Color::srgb(0.78,0.96,0.3))));
-                rail.spawn((Text::new("OFF THE BOARD"),TextFont {font_size:12.,..default()},TextColor(Color::srgb(0.55,0.62,0.62))));
-                rail.spawn(Node {height:px(24),..default()});
+            BackgroundColor(Color::srgba(0.028,0.038,0.048,0.92)))).with_children(|panel| {
+            panel.spawn(Node { width:px(215), flex_shrink:0., flex_direction:FlexDirection::Column, row_gap:px(8), overflow:Overflow::scroll_y(), ..default() }).with_children(|rail| {
+                rail.spawn((Text::new("SKATE // 3"),TextFont {font_size:28.,..default()},TextColor(Color::srgb(0.78,0.96,0.3))));
+                rail.spawn((Text::new("[ // ARCADE_HUD // ]"),TextFont {font_size:11.,..default()},TextColor(Color::srgb(0.0,0.88,1.0))));
+                rail.spawn(Node {height:px(20),..default()});
                 for i in 0..SECTIONS.len()+8 {
                     rail.spawn((Button,MenuRow(100+i),Node {width:percent(100),min_height:px(44),padding:UiRect::all(px(12)),align_items:AlignItems::Center,..default()},BackgroundColor(Color::NONE)))
                         .with_child((MenuLabel(100+i),Text::new(""),TextFont {font_size:16.,..default()},TextColor(Color::WHITE)));
                 }
-                rail.spawn((Text::new("ESC / START  /  RESUME"),TextFont {font_size:12.,..default()},TextColor(Color::srgb(0.55,0.62,0.62)),Node {margin:UiRect::top(px(20)),..default()}));
+                rail.spawn((Text::new("ESC / START: RETORNAR"),TextFont {font_size:12.,..default()},TextColor(Color::srgb(0.65,0.72,0.72)),Node {margin:UiRect::top(px(20)),..default()}));
             });
+            // Electric cyan energy beam divider
+            panel.spawn((Node {width:px(2),height:percent(100),flex_shrink:0.,..default()},BackgroundColor(Color::srgba(0.0,0.92,1.0,0.45))));
             panel.spawn(Node {flex_grow:1.,min_width:px(0),flex_direction:FlexDirection::Column,row_gap:px(12),..default()}).with_children(|body| {
-                body.spawn((Text::new("MAPS"),MenuTitle,TextFont {font_size:40.,..default()},TextColor(Color::WHITE)));
-                body.spawn((Text::new(""),MenuSubtitle,TextFont {font_size:16.,..default()},TextColor(Color::srgb(0.65,0.72,0.72))));
-                body.spawn((Node {height:px(3),width:px(64),margin:UiRect::bottom(px(10)),..default()},BackgroundColor(Color::srgb(0.78,0.96,0.3))));
+                body.spawn((Text::new("MAPS"),MenuTitle,TextFont {font_size:36.,..default()},TextColor(Color::WHITE)));
+                body.spawn((Text::new(""),MenuSubtitle,TextFont {font_size:15.,..default()},TextColor(Color::srgb(0.0,0.88,1.0))));
+                body.spawn((Node {height:px(3),width:px(80),margin:UiRect::bottom(px(8)),..default()},BackgroundColor(Color::srgb(0.78,0.96,0.3))));
                 body.spawn((MenuScroll,ScrollPosition::default(),Node {flex_grow:1.,min_height:px(0),overflow:Overflow::scroll_y(),flex_direction:FlexDirection::Column,row_gap:px(8),..default()})).with_children(|list| {
                     for i in (0..4).chain(300..337).chain(4..10).chain(11..17).chain(20..27).chain(40..47).chain([10]).chain(200..264).chain([50,51]).chain(1000..1000+maps.len()).chain(1_000_000..1_000_000+destinations.len()) {
-                        list.spawn((Button,MenuRow(i),Node {flex_direction:if (300..335).contains(&i) {FlexDirection::Column} else {FlexDirection::Row},width:percent(100),min_height:px(56),flex_shrink:0.,padding:UiRect::axes(px(18),px(12)),align_items:AlignItems::Center,border_radius:BorderRadius::all(px(4)),..default()},BackgroundColor(Color::srgb(0.075,0.09,0.095))))
+                        list.spawn((Button,MenuRow(i),Node {flex_direction:if (300..335).contains(&i) {FlexDirection::Column} else {FlexDirection::Row},width:percent(100),min_height:px(56),flex_shrink:0.,padding:UiRect::axes(px(18),px(12)),align_items:AlignItems::Center,border_radius:BorderRadius::all(px(4)),..default()},BackgroundColor(Color::srgba(0.05,0.065,0.075,0.75))))
                             .with_children(|row| {
                                 row.spawn((MenuLabel(i),Text::new(""),TextFont {font_size:18.,..default()},TextColor(Color::WHITE)));
                                 if (300..335).contains(&i) && !OPTIONS[i-300].boolean {
-                                    row.spawn((CustomTrack(i-300),RelativeCursorPosition::default(),Node {width:percent(100),height:px(14),margin:UiRect::top(px(8)),..default()},BackgroundColor(Color::srgb(0.15,0.19,0.20))))
-                                        .with_child((CustomFill(i-300),Node {width:percent(0),height:percent(100),..default()},BackgroundColor(Color::srgb(0.65,0.85,0.25))));
+                                    row.spawn((CustomTrack(i-300),RelativeCursorPosition::default(),Node {width:percent(100),height:px(14),margin:UiRect::top(px(8)),..default()},BackgroundColor(Color::srgb(0.12,0.16,0.18))))
+                                        .with_child((CustomFill(i-300),Node {width:percent(0),height:percent(100),..default()},BackgroundColor(Color::srgb(0.0,0.92,1.0))));
                                 }
                             });
                     }
                 });
-                body.spawn((StatusLabel,Text::new(""),TextFont {font_size:14.,..default()},TextColor(Color::srgb(0.78,0.96,0.3))));
-                body.spawn((Text::new("Up/Down Navigate    Enter / A Select    Left/Right Adjust    Tab Sections\nCustom tuning: use Apply below. Other settings save automatically."),TextFont {font_size:13.,..default()},TextColor(Color::srgb(0.55,0.62,0.62))));
+                body.spawn((StatusLabel,Text::new(""),TextFont {font_size:13.,..default()},TextColor(Color::srgb(0.78,0.96,0.3))));
+                body.spawn((Text::new("Cima/Baixo: Navegar  |  Esq/Dir: Ajustar  |  Enter/A: Selecionar  |  Tab: Abas\nAjustes personalizados usam 'Aplicar'. Outras opcoes salvam direto."),TextFont {font_size:12.,..default()},TextColor(Color::srgb(0.55,0.65,0.68))));
             });
         });
     });
@@ -437,20 +439,25 @@ pub(crate) fn interact(
         visible.extend(100..100 + SECTIONS.len()+menu.custom_sections.len());
         let index = visible.iter().position(|r| *r == menu.selected).unwrap_or(0);
         let rows = visible.len();
-        if keys.just_pressed(KeyCode::ArrowUp) || nav.pressed & 1 != 0 {
+        let is_typing = menu.multiplayer && !menu.browser && matches!(menu.selected, 3 | 7);
+        let up = keys.just_pressed(KeyCode::ArrowUp) || (!is_typing && keys.just_pressed(KeyCode::KeyW)) || nav.pressed & 1 != 0;
+        let down = keys.just_pressed(KeyCode::ArrowDown) || (!is_typing && keys.just_pressed(KeyCode::KeyS)) || nav.pressed & 2 != 0;
+        if up {
             menu.selected = visible[(index + rows - 1) % rows];
         }
-        if keys.just_pressed(KeyCode::ArrowDown) || nav.pressed & 2 != 0 {
+        if down {
             menu.selected = visible[(index + 1) % rows];
         }
         let adjustable = (menu.section == 1 && menu.difficulty == Difficulty::Custom && (300..335).contains(&menu.selected))
             || (menu.daylight && menu.selected < 3)
             || (!menu.multiplayer && !menu.daylight && menu.selected < 4)
             || (menu.multiplayer && menu.network_page == 5 && (40..46).contains(&menu.selected));
-        if adjustable && (keys.just_pressed(KeyCode::ArrowLeft) || nav.pressed & 4 != 0) {
+        let left = keys.just_pressed(KeyCode::ArrowLeft) || (!is_typing && keys.just_pressed(KeyCode::KeyA)) || nav.pressed & 4 != 0;
+        let right = keys.just_pressed(KeyCode::ArrowRight) || (!is_typing && keys.just_pressed(KeyCode::KeyD)) || nav.pressed & 8 != 0;
+        if adjustable && left {
             action = Some((menu.selected, -1));
         }
-        if (adjustable && (keys.just_pressed(KeyCode::ArrowRight) || nav.pressed & 8 != 0))
+        if (adjustable && right)
             || (keys.just_pressed(KeyCode::Enter)
                 && !keys.pressed(KeyCode::AltLeft)
                 && !keys.pressed(KeyCode::AltRight))
@@ -916,10 +923,12 @@ fn labels(
     let visible = menu.rows();
     for (row, interaction, mut color, mut node) in &mut buttons {
         node.display = if visible.contains(&row.0) || (100..100+SECTIONS.len()+menu.custom_sections.len()).contains(&row.0) { Display::Flex } else { Display::None };
-        color.0 = if row.0 == menu.selected || row.0 == 100 + menu.section || *interaction == Interaction::Hovered {
-            Color::srgb(0.24, 0.33, 0.12)
+        color.0 = if row.0 == menu.selected || row.0 == 100 + menu.section {
+            Color::srgba(0.0, 0.42, 0.48, 0.95)
+        } else if *interaction == Interaction::Hovered {
+            Color::srgba(0.06, 0.22, 0.26, 0.85)
         } else {
-            Color::srgb(0.075, 0.09, 0.095)
+            Color::srgba(0.045, 0.06, 0.07, 0.72)
         };
     }
 }
@@ -1038,6 +1047,7 @@ mod tests {
                 difficulty: Difficulty::Easy, custom:Tuning::default(), custom_defaults:Tuning::default(), custom_apply:false, custom_dirty:false, path: PathBuf::new(), status: String::new(),
                 multiplayer: false, browser: false, network_page: 0, browser_count: 0, daylight: false, section: 0, custom_sections: Vec::new(), map_detail: false, destinations: Vec::new(), pending_travel: None,
                 maps: vec![crate::map_library::Entry { label: "Test world".into(), path: None }], selected_map: 0,
+                split_player_count: 1,
             })
             .add_systems(Update, apply);
         {

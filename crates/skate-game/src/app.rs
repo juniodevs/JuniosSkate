@@ -143,6 +143,7 @@ pub(crate) fn build(
     app.add_plugins(crate::splitscreen::SplitScreenPlugin);
     app.add_plugins(crate::scoring_hud::ScoringHudPlugin);
     app.add_plugins(crate::debug_cam::DebugCamPlugin);
+    app.add_plugins(crate::arcade_effects::ArcadeEffectsPlugin);
     app.add_systems(Last, crate::crash_context::sample);
     crate::profiling::install(&mut app);
     app
