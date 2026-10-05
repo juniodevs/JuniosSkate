@@ -122,11 +122,11 @@ pub(crate) fn gameplay_active(menu: Option<Res<Menu>>) -> bool {
 }
 
 const SECTIONS: &[(&str, &str)] = &[
-    ("MAPS", "Choose a map, then pick your drop-in spot."),
-    ("SKATER", "Make it yours."),
-    ("GRAPHICS", "Dial in your display and performance."),
-    ("MULTIPLAYER", "A session is better with friends."),
-    ("EXTRAS", "Mods, updates and more."),
+    ("PISTAS", "Escolhe o pico e dropa direto no asfalto."),
+    ("SKATISTA", "Ajuste fino de física, truck, lixa e manobras."),
+    ("VÍDEO", "Resolução de render, trava de FPS e iluminação."),
+    ("MULTIPLAYER", "Sessão com amigos na rede ou tela dividida no sofá."),
+    ("EXTRAS", "Mods da comunidade, atualizações e modelos externos."),
 ];
 #[derive(Component)] struct MenuTitle;
 #[derive(Component)] struct MenuSubtitle;
@@ -279,24 +279,60 @@ fn setup(
         display: Display::None, width:percent(100), height:percent(100), align_items:AlignItems::Center,
         justify_content:JustifyContent::Center, position_type:PositionType::Absolute, ..default()
     }, BackgroundColor(Color::srgba(0.012,0.016,0.022,0.85)))).with_children(|root| {
-        root.spawn((Node { width:px(1180), height:px(700), flex_shrink:0., padding:UiRect::all(px(24)), column_gap:px(28), ..default() },
-            BackgroundColor(Color::srgba(0.028,0.038,0.048,0.92)))).with_children(|panel| {
-            panel.spawn(Node { width:px(215), flex_shrink:0., flex_direction:FlexDirection::Column, row_gap:px(8), overflow:Overflow::scroll_y(), ..default() }).with_children(|rail| {
-                rail.spawn((Text::new("SKATE // 3"),TextFont {font_size:28.,..default()},TextColor(Color::srgb(0.78,0.96,0.3))));
-                rail.spawn((Text::new("[ // ARCADE_HUD // ]"),TextFont {font_size:11.,..default()},TextColor(Color::srgb(0.0,0.88,1.0))));
-                rail.spawn(Node {height:px(20),..default()});
+        root.spawn((Node { width:px(1180), height:px(700), flex_shrink:0., padding:UiRect::all(px(24)), column_gap:px(28), border:UiRect::all(px(2)), border_radius:BorderRadius::all(px(8)), ..default() },
+            BackgroundColor(Color::srgba(0.024,0.034,0.046,0.95)),
+            BorderColor::all(Color::srgba(0.0,0.92,1.0,0.35)))).with_children(|panel| {
+            panel.spawn(Node { width:px(220), flex_shrink:0., flex_direction:FlexDirection::Column, row_gap:px(8), overflow:Overflow::scroll_y(), ..default() }).with_children(|rail| {
+                rail.spawn((
+                    Node {
+                        flex_direction: FlexDirection::Column,
+                        row_gap: px(3),
+                        padding: UiRect::all(px(10)),
+                        margin: UiRect::bottom(px(6)),
+                        border_radius: BorderRadius::all(px(6)),
+                        border: UiRect::all(px(1)),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.03,0.07,0.10,0.92)),
+                    BorderColor::all(Color::srgba(0.78,0.96,0.3,0.5)),
+                )).with_children(|brand| {
+                    brand.spawn((Text::new("Junio's Skate"),TextFont {font_size:24.,..default()},TextColor(Color::srgb(0.78,0.96,0.3))));
+                    brand.spawn((Text::new("// ARCADE SESSION MOD //"),TextFont {font_size:9.5,..default()},TextColor(Color::srgb(0.0,0.88,1.0))));
+                });
+                rail.spawn((
+                    Node {
+                        flex_direction: FlexDirection::Row,
+                        align_items: AlignItems::Center,
+                        column_gap: px(6),
+                        margin: UiRect::bottom(px(8)),
+                        padding: UiRect::axes(px(8), px(3)),
+                        border_radius: BorderRadius::all(px(4)),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.0,0.88,1.0,0.08)),
+                )).with_children(|tag| {
+                    tag.spawn((
+                        Node { width: px(6), height: px(6), border_radius: BorderRadius::all(px(3)), ..default() },
+                        BackgroundColor(Color::srgb(0.78,0.96,0.3)),
+                    ));
+                    tag.spawn((
+                        Text::new("SESSAO PRONTA"),
+                        TextFont { font_size: 10., ..default() },
+                        TextColor(Color::srgb(0.75,0.92,0.96)),
+                    ));
+                });
                 for i in 0..SECTIONS.len()+8 {
-                    rail.spawn((Button,MenuRow(100+i),Node {width:percent(100),min_height:px(44),padding:UiRect::all(px(12)),align_items:AlignItems::Center,..default()},BackgroundColor(Color::NONE)))
-                        .with_child((MenuLabel(100+i),Text::new(""),TextFont {font_size:16.,..default()},TextColor(Color::WHITE)));
+                    rail.spawn((Button,MenuRow(100+i),Node {width:percent(100),min_height:px(42),padding:UiRect::axes(px(10),px(8)),align_items:AlignItems::Center,border_radius:BorderRadius::all(px(4)),..default()},BackgroundColor(Color::NONE)))
+                        .with_child((MenuLabel(100+i),Text::new(""),TextFont {font_size:15.,..default()},TextColor(Color::WHITE)));
                 }
-                rail.spawn((Text::new("ESC / START: RETORNAR"),TextFont {font_size:12.,..default()},TextColor(Color::srgb(0.65,0.72,0.72)),Node {margin:UiRect::top(px(20)),..default()}));
+                rail.spawn((Text::new("ESC / START: VOLTAR"),TextFont {font_size:12.,..default()},TextColor(Color::srgb(0.65,0.72,0.72)),Node {margin:UiRect::top(px(16)),..default()}));
             });
             // Electric cyan energy beam divider
             panel.spawn((Node {width:px(2),height:percent(100),flex_shrink:0.,..default()},BackgroundColor(Color::srgba(0.0,0.92,1.0,0.45))));
             panel.spawn(Node {flex_grow:1.,min_width:px(0),flex_direction:FlexDirection::Column,row_gap:px(12),..default()}).with_children(|body| {
-                body.spawn((Text::new("MAPS"),MenuTitle,TextFont {font_size:36.,..default()},TextColor(Color::WHITE)));
+                body.spawn((Text::new("PISTAS"),MenuTitle,TextFont {font_size:34.,..default()},TextColor(Color::WHITE)));
                 body.spawn((Text::new(""),MenuSubtitle,TextFont {font_size:15.,..default()},TextColor(Color::srgb(0.0,0.88,1.0))));
-                body.spawn((Node {height:px(3),width:px(80),margin:UiRect::bottom(px(8)),..default()},BackgroundColor(Color::srgb(0.78,0.96,0.3))));
+                body.spawn((Node {height:px(3),width:px(100),margin:UiRect::bottom(px(8)),..default()},BackgroundColor(Color::srgb(0.78,0.96,0.3))));
                 body.spawn((MenuScroll,ScrollPosition::default(),Node {flex_grow:1.,min_height:px(0),overflow:Overflow::scroll_y(),flex_direction:FlexDirection::Column,row_gap:px(8),..default()})).with_children(|list| {
                     for i in (0..4).chain(300..337).chain(4..10).chain(11..17).chain(20..27).chain(40..47).chain([10]).chain(200..264).chain([50,51]).chain(1000..1000+maps.len()).chain(1_000_000..1_000_000+destinations.len()) {
                         list.spawn((Button,MenuRow(i),Node {flex_direction:if (300..335).contains(&i) {FlexDirection::Column} else {FlexDirection::Row},width:percent(100),min_height:px(56),flex_shrink:0.,padding:UiRect::axes(px(18),px(12)),align_items:AlignItems::Center,border_radius:BorderRadius::all(px(4)),..default()},BackgroundColor(Color::srgba(0.05,0.065,0.075,0.75))))
@@ -310,7 +346,7 @@ fn setup(
                     }
                 });
                 body.spawn((StatusLabel,Text::new(""),TextFont {font_size:13.,..default()},TextColor(Color::srgb(0.78,0.96,0.3))));
-                body.spawn((Text::new("Cima/Baixo: Navegar  |  Esq/Dir: Ajustar  |  Enter/A: Selecionar  |  Tab: Abas\nAjustes personalizados usam 'Aplicar'. Outras opcoes salvam direto."),TextFont {font_size:12.,..default()},TextColor(Color::srgb(0.55,0.65,0.68))));
+                body.spawn((Text::new("Navegar: Cima/Baixo ou W/S  |  Ajustar: Esq/Dir ou A/D  |  Confirmar: Enter ou Botao A  |  Abas: Tab  |  Sair: ESC\nAjustes manuais pedem 'Salvar'. O resto grava direto no arquivo."),TextFont {font_size:11.5,..default()},TextColor(Color::srgb(0.55,0.65,0.68))));
             });
         });
     });
@@ -490,14 +526,14 @@ pub(crate) fn interact(
             if let Some(entry) = menu.maps.get(menu.selected_map).cloned() {
                 let matrix = row.checked_sub(1_000_000).and_then(|i| menu.destinations.get(i)).and_then(|d| d.matrix);
                 if net.active() && entry.path != config.map_path {
-                    menu.status = "Leave multiplayer before switching maps".into();
+                    menu.status = "Sai do multiplayer antes de trocar de pista.".into();
                 } else if let Some(matrix) = matrix {
                     menu.pending_travel = Some((entry.path.clone(), matrix));
                     if entry.path != config.map_path { transition.request(entry); }
-                    menu.status = "Travelling to your spot...".into();
+                    menu.status = "Teleportando pro spot...".into();
                 } else if row == 51 {
-                    if net.active() { menu.status = "Leave multiplayer before reloading a map".into(); }
-                    else { transition.request(entry); menu.status = "Loading map...".into(); }
+                    if net.active() { menu.status = "Sai do multiplayer antes de recarregar a pista.".into(); }
+                    else { transition.request(entry); menu.status = "Carregando pista...".into(); }
                 }
             }
             action = None;
@@ -605,7 +641,7 @@ pub(crate) fn interact(
             match row {
                 300..=334 => { menu.custom.adjust(row-300,direction); menu.custom_dirty=true; },
                 335 => menu.custom_apply=true,
-                336 => { menu.custom=menu.custom_defaults.clone(); menu.custom_dirty=true; menu.status="Easy values restored. Select Apply custom tuning to use them.".into(); },
+                336 => { menu.custom=menu.custom_defaults.clone(); menu.custom_dirty=true; menu.status="Valores padrao restaurados. Clica em 'Salvar e aplicar' para gravar.".into(); },
                 0 => {
                     let size = cycle(
                         RESOLUTIONS,
@@ -621,8 +657,8 @@ pub(crate) fn interact(
                     physics.set_difficulty(menu.difficulty);
                     config.difficulty = menu.difficulty;
                     menu.status = match menu.difficulty.save(&config.asset_root) {
-                        Ok(()) => "Difficulty saved".into(),
-                        Err(e) => format!("Applied, but could not save: {e}"),
+                        Ok(()) => "Dificuldade salva no disco.".into(),
+                        Err(e) => format!("Aplicado, mas nao conseguiu salvar: {e}"),
                     };
                 }
                 6 => menu.open = false,
@@ -642,7 +678,7 @@ pub(crate) fn interact(
                     menu.map_detail = true;
                     menu.selected = 51;
                 },
-                13 => { menu.daylight = true; menu.selected = 0; menu.status = "Custom maps: change time, cycle speed and ambient light. Retail lighting stays authored.".into(); },
+                13 => { menu.daylight = true; menu.selected = 0; menu.status = "Ajusta horario, velocidade do dia e luz ambiente para pistas customizadas.".into(); },
                 14 => mods.begin(),
                 _ => {}
             }
@@ -657,8 +693,8 @@ pub(crate) fn interact(
                 .map_err(|e| e.to_string())
             })();
             menu.status = match save {
-                Ok(()) => "Saved".into(),
-                Err(e) => format!("Could not save: {e}"),
+                Ok(()) => "Configuracao salva.".into(),
+                Err(e) => format!("Nao deu pra salvar: {e}"),
             };
         }
     }
@@ -745,27 +781,27 @@ fn labels(
     }
     for (mut text, title) in &mut headings {
         **text = if menu.map_detail {
-            if title { menu.maps.get(menu.selected_map).map_or("MAP", |m| m.label.as_str()) }
-            else { "Choose a teleport spot, or skate from the default spawn." }
+            if title { menu.maps.get(menu.selected_map).map_or("PISTA", |m| m.label.as_str()) }
+            else { "Escolhe um spot de teleporte ou cai direto do spawn padrao." }
         } else if menu.daylight {
-            if title { "DAY & NIGHT" } else { "Custom maps: time and ambient light. Retail lighting stays authored." }
+            if title { "HORARIO E LUZ AMBIENTE" } else { "Ajuste do sol e iluminacao nas pistas customizadas." }
         } else if menu.browser {
-            if title { "FIND A SESSION" } else { "Browse public lobbies and join a crew." }
+            if title { "BUSCAR SESSAO" } else { "Salas ativas na rede. Clica para entrar no pico." }
         } else if menu.multiplayer && menu.network_page != 0 {
             match (menu.network_page, title) {
-                (1,true) => "JOIN A FRIEND", (1,false) => "Select the field, type your friend's IP:PORT or Steam code, then choose Join session.",
-                (2,true) => "PLAYER & SESSION", (2,false) => "Select your name to edit it. Leave your current session here.",
-                (4,true) => "MULTIPLAYER DEBUG", (4,false) => "Live network and mod diagnostics. Scroll or use Up/Down to inspect.",
-                (3,true) => "DIRECT P2P / LAN", (3,false) => "Host or join a P2P / LAN direct IP session without Steam.",
-                (5,true) => "TELA DIVIDIDA / SPLIT-SCREEN", (5,false) => "Jogue local com ate 4 jogadores dividindo a tela. Escolha o controle de cada um.",
+                (1,true) => "ENTRAR POR CODIGO", (1,false) => "Digita o IP:PORTA ou codigo da sala e clica em Conectar.",
+                (2,true) => "PERFIL DO SKATISTA", (2,false) => "Muda seu apelido na rede ou desconecta da sala atual.",
+                (4,true) => "DIAGNOSTICO DE REDE", (4,false) => "Ping, pacotes e conexoes em tempo real.",
+                (3,true) => "CONEXAO DIRETA // LAN", (3,false) => "Abre ou conecta em uma sala local via IP direto.",
+                (5,true) => "TELA DIVIDIDA // SPLITSCREEN", (5,false) => "Ate 4 jogadores no mesmo PC com fisica e camera independentes.",
                 _ => "MULTIPLAYER",
             }
-        } else if title { SECTIONS.get(menu.section).map_or_else(||menu.custom_sections.get(menu.section-SECTIONS.len()).map_or("",|(n,_)|n.as_str()),|s|s.0) } else { SECTIONS.get(menu.section).map_or("Choose an activity.",|s|s.1) }.into();
+        } else if title { SECTIONS.get(menu.section).map_or_else(||menu.custom_sections.get(menu.section-SECTIONS.len()).map_or("",|(n,_)|n.as_str()),|s|s.0) } else { SECTIONS.get(menu.section).map_or("Escolhe uma opcao no menu.",|s|s.1) }.into();
     }
     let mut debug_rows = Vec::new();
     if menu.multiplayer && menu.network_page == 4 {
         debug_rows.extend(net.debug_sections());
-        debug_rows.push(format!("CHARACTERS & COLLISIONS\n{} {}\nPlayer contacts: {} | Network active: {}",
+        debug_rows.push(format!("PERSONAGENS E COLISOES\n{} {}\nContatos de players: {} | Rede ativa: {}",
             debug.2.progress, debug.2.status, debug.1.network_contacts, debug.1.network_active));
         debug_rows.extend(debug.0.multiplayer_debug_sections());
     }
@@ -775,37 +811,38 @@ fn labels(
         **text = if (100..113).contains(&label.0) {
             let i=label.0-100;
             let name=SECTIONS.get(i).map(|s|s.0).or_else(||menu.custom_sections.get(i.saturating_sub(SECTIONS.len())).map(|(n,_)|n.as_str())).unwrap_or("");
-            format!("{:02}   {}",i+1,name)
+            let marker = if i == menu.section { ">> " } else { "   " };
+            format!("{}{:02}   {}", marker, i+1, name)
         } else if (200..264).contains(&label.0) {
             menu.custom_sections.get(menu.section.saturating_sub(SECTIONS.len())).and_then(|(_,e)|e.get(label.0-200)).map(|(_,_,t)|t.clone()).unwrap_or_default()
         } else if label.0 >= 1_000_000 {
             menu.destinations.get(label.0 - 1_000_000).map(|d| d.name.clone()).unwrap_or_default()
-        } else if label.0 == 50 { "<  All maps".into()
-        } else if label.0 == 51 { "Skate from default spawn".into()
+        } else if label.0 == 50 { "<  Voltar para todas as pistas".into()
+        } else if label.0 == 51 { "Drop padrao da pista".into()
         } else if label.0 >= 1000 {
-            menu.maps.get(label.0 - 1000).map(|entry| format!("{}    /    VIEW SPOTS", entry.label)).unwrap_or_default()
+            menu.maps.get(label.0 - 1000).map(|entry| format!("{}    //    DROPAR", entry.label)).unwrap_or_default()
         } else if menu.multiplayer && menu.network_page == 4 && (20..27).contains(&label.0) {
             debug_rows.get(label.0 - 20).cloned().unwrap_or_default()
         } else if menu.daylight {
             match label.0 {
-                0 => { let minutes = (s.hour * 60.).floor() as u32 % 1440; format!("Time of day          {:02}:{:02}", minutes / 60, minutes % 60) },
-                1 => if s.day_speed == 0 { "Cycle speed          Frozen".into() } else { format!("Cycle speed          {}x ({} min/day)", s.day_speed, 1440 / s.day_speed) },
+                0 => { let minutes = (s.hour * 60.).floor() as u32 % 1440; format!("Horario do dia            {:02}:{:02}", minutes / 60, minutes % 60) },
+                1 => if s.day_speed == 0 { "Velocidade do ciclo       Parado".into() } else { format!("Velocidade do ciclo       {}x ({} min/dia)", s.day_speed, 1440 / s.day_speed) },
                 2 => match s.ambient_level {
-                    Some(level) => format!("Ambient light        {level}%"),
-                    None => "Ambient light        Auto (day/night)".into(),
+                    Some(level) => format!("Luz ambiente              {level}%"),
+                    None => "Luz ambiente              Automatica (sol/noite)".into(),
                 },
-                3 => "Back".into(),
+                3 => "<  Voltar para Video".into(),
                 _ => String::new(),
             }
         } else if menu.browser {
             match label.0 {
-                0 => "Refresh sessions".into(),
+                0 => "Atualizar lista de salas".into(),
                 1..=5 => net
                     .browser_rows
                     .get(label.0 - 1)
                     .map(|r| {
                         format!(
-                            "{} | {}/{} | #{}{}",
+                            "{} | {}/{} jog. | #{}{}",
                             r.map,
                             r.players,
                             r.capacity,
@@ -813,46 +850,46 @@ fn labels(
                             if r.compatible {
                                 ""
                             } else {
-                                " | Update required"
+                                " | Versao incompativel"
                             }
                         )
                     })
                     .unwrap_or_else(|| "--".into()),
-                6 => "Previous page".into(),
-                7 => "Next page".into(),
-                8 => "Join with a code".into(),
-                9 => "Quit game".into(),
-                _ => "Back to multiplayer".into(),
+                6 => "< Pagina anterior".into(),
+                7 => "Proxima pagina >".into(),
+                8 => "Conectar com codigo".into(),
+                9 => "Fechar o jogo".into(),
+                _ => "<  Voltar para Multiplayer".into(),
             }
         } else if menu.multiplayer {
             match label.0 {
-                0 => "Host P2P session (Port 31030)".into(),
-                1 => "Join local session (127.0.0.1)".into(),
-                2 => "Host a session".into(),
+                0 => "Hospedar sala local (Porta 31030)".into(),
+                1 => "Entrar em sala local (127.0.0.1)".into(),
+                2 => "Criar sessao online".into(),
                 3 => format!(
-                    "Join code / IP: {}{}",
+                    "Codigo ou IP da sala: {}{}",
                     net.join_code,
                     if menu.selected == 3 { "_" } else { "" }
                 ),
-                4 => "Join session".into(),
-                5 => "Leave multiplayer".into(),
-                6 => "Find a session".into(),
-                7 => format!("Your name: {}{}", net.player_name, if menu.selected == 7 { "_" } else { "" }),
-                12 => "Join with a code".into(),
-                8 => "Resume".into(),
-                9 => "Quit game".into(),
-                13 => "Player & session".into(),
-                14 => "Advanced / local testing".into(),
-                15 => "Debug".into(),
-                16 => format!("Tela dividida (Split-screen)        [{}]", match split.player_count {
+                4 => "Conectar na sessao".into(),
+                5 => "Desconectar do multiplayer".into(),
+                6 => "Procurar salas publicas".into(),
+                7 => format!("Seu apelido: {}{}", net.player_name, if menu.selected == 7 { "_" } else { "" }),
+                12 => "Conectar com codigo".into(),
+                8 => "Continuar jogando".into(),
+                9 => "Fechar o jogo".into(),
+                13 => "Perfil do jogador & sessao".into(),
+                14 => "Conexao direta / Rede local".into(),
+                15 => "Diagnostico de rede".into(),
+                16 => format!("Tela dividida (Splitscreen local)        [{}]", match split.player_count {
                     1 => "Desativado",
                     2 => "2 Jogadores",
                     3 => "3 Jogadores",
                     4 => "4 Jogadores",
                     _ => "Ativo",
                 }),
-                40 => format!("Jogadores na tela               {}", match split.player_count {
-                    1 => "1 (Desativado / Solo)".to_string(),
+                40 => format!("Jogadores ativos na tela        {}", match split.player_count {
+                    1 => "1 (Solo / Desativado)".to_string(),
                     n => format!("{n} Jogadores"),
                 }),
                 41 => format!("Divisao 2 Jogadores             {}", if split.horizontal_split_2p { "Horizontal (Cima / Baixo)" } else { "Vertical (Lado a Lado)" }),
@@ -864,42 +901,48 @@ fn labels(
             }
         } else {
             match label.0 {
-                0 => format!("Resolution          {} x {}", s.width, s.height),
+                0 => format!("Resolucao da tela         {} x {}", s.width, s.height),
                 1 => format!(
-                    "Internal resolution   {}%  ({} x {})",
+                    "Escala interna de render  {}%  ({} x {})",
                     s.scale, size.x, size.y
                 ),
                 2 => format!(
-                    "FPS limit             {}",
+                    "Limite de FPS             {}",
                     if s.fps == 0 {
-                        "Unlimited".into()
+                        "Ilimitado".into()
                     } else {
                         s.fps.to_string()
                     }
                 ),
-                3 => format!("Difficulty            {}", menu.difficulty.label()),
+                3 => format!("Fisica / Dificuldade      {}", match menu.difficulty {
+                    Difficulty::Easy => "Facil (Arcade / Solto)",
+                    Difficulty::Normal => "Normal (Skate classico)",
+                    Difficulty::Hardcore => "Hardcore (Pesado / Tecnico)",
+                    Difficulty::Motorized => "Motorizado (Aceleracao continua)",
+                    Difficulty::Custom => "Customizado (Ajuste livre)",
+                }),
                 300..=334 => menu.custom.label(label.0-300),
-                335 => if menu.custom_dirty {"Apply custom tuning *".into()} else {"Apply custom tuning".into()},
-                336 => "Reset custom tuning to Easy".into(),
-                6 => "Resume".into(),
-                7 => "Quit game".into(),
-                8 => "Character customiser".into(),
-                10 => "Custom models".into(),
-                11 => "Updates".into(),
-                12 => "Teleport".into(),
-                13 => "Day & night".into(),
-                14 => "Mods".into(),
+                335 => if menu.custom_dirty {"Salvar e aplicar ajustes *".into()} else {"Salvar e aplicar ajustes".into()},
+                336 => "Restaurar fisica padrao (Facil)".into(),
+                6 => "Continuar jogando".into(),
+                7 => "Fechar o jogo".into(),
+                8 => "Customizar skatista (Roupas & Skate)".into(),
+                10 => "Modelos customizados (Skins externas)".into(),
+                11 => "Checar atualizacoes".into(),
+                12 => "Spots de teleporte".into(),
+                13 => "Horario & Iluminacao".into(),
+                14 => "Gerenciador de Mods".into(),
                 _ => "Multiplayer".into(),
             }
         };
     }
     ***status = if transition.busy() {
-        format!("{} {}\nGameplay is paused. Please wait.", ["|", "/", "-", "\\"][(time.elapsed_secs() * 4.) as usize % 4], transition.label())
+        format!("{} {}\nCarregando pista. Segura ai.", ["|", "/", "-", "\\"][(time.elapsed_secs() * 4.) as usize % 4], transition.label())
     } else if menu.multiplayer && menu.network_page == 4 {
-        "Diagnostics stay in this menu; gameplay shows names and ping only.".into()
+        "Diagnostico ativo. No drop aparecem apenas apelidos e ping.".into()
     } else if menu.multiplayer && menu.network_page == 5 {
         format!(
-            "Conecte os controles ou Teclado. Cada tela roda com fisica e camera proprias.\nAperte START no jogo para trocar o visual/skin do skatista (ou Enter/P/F4 no teclado).\nTotal ativo: {} jogador(es). Pressione ESC ou Back para jogar/pausar.",
+            "Conecte os controles ou teclado. Cada tela roda com fisica e camera independentes.\nAperte START no jogo para trocar o visual do skatista (ou Enter/P/F4 no teclado).\nTotal ativo: {} jogador(es). ESC ou Back para voltar ao drop.",
             split.player_count
         )
     } else if menu.browser {
@@ -911,20 +954,22 @@ fn labels(
             if net.host_code.is_empty() {
                 String::new()
             } else {
-                format!("\nYour connection code: {}", net.host_code)
+                format!("\nCodigo da sua sala: {}", net.host_code)
             }
         )
     } else if menu.section == 1 && menu.difficulty == Difficulty::Custom && (300..335).contains(&menu.selected) {
         format!("{}\n{}", OPTIONS[menu.selected-300].description,
-            if menu.custom_dirty {"Changes pending - select Apply custom tuning below. Left/Right adjusts; drag bars with the mouse."} else {"Left/Right adjusts; drag bars with the mouse. Custom starts from Easy."})
+            if menu.custom_dirty {"Modificacoes pendentes: clica em 'Salvar e aplicar ajustes' para gravar."} else {"Esq/Dir para ajustar ou arrasta a barra com o mouse. Baseado no Facil."})
     } else {
         menu.status.clone()
     };
     let visible = menu.rows();
     for (row, interaction, mut color, mut node) in &mut buttons {
         node.display = if visible.contains(&row.0) || (100..100+SECTIONS.len()+menu.custom_sections.len()).contains(&row.0) { Display::Flex } else { Display::None };
-        color.0 = if row.0 == menu.selected || row.0 == 100 + menu.section {
-            Color::srgba(0.0, 0.42, 0.48, 0.95)
+        color.0 = if row.0 == menu.selected {
+            Color::srgba(0.0, 0.52, 0.60, 0.98)
+        } else if row.0 == 100 + menu.section {
+            Color::srgba(0.0, 0.38, 0.44, 0.90)
         } else if *interaction == Interaction::Hovered {
             Color::srgba(0.06, 0.22, 0.26, 0.85)
         } else {
@@ -954,7 +999,7 @@ fn finish_menu_travel(
     if current.path != path { return; }
     match skater.travel_to(matrix) {
         Ok(()) => { menu.open = false; time.unpause(); }
-        Err(e) => { menu.open = true; menu.status = format!("Could not travel: {e}"); }
+        Err(e) => { menu.open = true; menu.status = format!("Nao conseguiu teleportar: {e}"); }
     }
 }
 fn resize_menu(
@@ -1189,7 +1234,7 @@ fn apply_custom_difficulty(mut menu: ResMut<Menu>, config: Res<crate::config::Co
         Ok(())
     })();
     menu.status=match result {
-        Ok(())=> {menu.custom_dirty=false;"Custom tuning applied and saved.".into()},
-        Err(e)=>format!("Custom tuning: {e}"),
+        Ok(())=> {menu.custom_dirty=false;"Ajustes personalizados aplicados e salvos.".into()},
+        Err(e)=>format!("Erro nos ajustes de fisica: {e}"),
     };
 }

@@ -68,7 +68,7 @@ pub(crate) fn build(
             })
             .set(WindowPlugin {
                 primary_window: Some(Window {
-                    title: config.multiplayer.title.clone().unwrap_or_else(||"Skate 3 Rust Engine".into()),
+                    title: config.multiplayer.title.clone().unwrap_or_else(||"Junio's Skate".into()),
                     resolution: (1280, 800).into(),
                     ..default()
                 }),

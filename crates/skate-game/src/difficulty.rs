@@ -20,6 +20,7 @@ impl Difficulty {
     pub fn key(self) -> &'static str { if self == Self::Custom { "custom" } else { self.profile_key() } }
     // Custom owns the unused native test slot; stock modes retain their indices.
     pub fn profile_key(self) -> &'static str { NATIVE_MODES[self as usize] }
+    #[allow(dead_code)]
     pub fn label(self) -> &'static str {
         match self { Self::Easy => "Easy", Self::Normal => "Normal", Self::Hardcore => "Hardcore", Self::Motorized => "Motorized", Self::Custom => "Custom" }
     }
