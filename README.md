@@ -86,8 +86,13 @@ O multiplayer funciona por conexão direta via UDP na porta **31030**, sem neces
 - **Botão Y:** Subir e descer do skate (modo a pé).
 - **LB + D-Pad Baixo:** Define o Checkpoint / Session Marker individual daquela tela.
 - **LB + D-Pad Cima (ou LB + Back/Select):** Retorna imediatamente ao seu Checkpoint individual.
-- **Teclado (Checkpoint):** Tecla `C` (ou `1`) para marcar; Tecla `V` (ou `2`) para voltar ao checkpoint.
-- **Esc:** Abre o menu de pausa (gráficos, troca de mapa, multiplayer e dificuldade).
+- **Start (no controle):** No Splitscreen, cada jogador aperta **Start** para trocar na hora o visual/skin do seu skatista (cicla entre o Skatista Padrão e mais de 30 Pro Skaters e personagens especiais como Meat Man, Coach Frank, Danny Way, Isaac Clarke, etc.).
+- **Back / Select (ou Esc):** Abre e fecha o menu de opções / pausa durante a partida.
+- **Teclado:**
+  - `C` ou `1`: Define checkpoint.
+  - `V` ou `2`: Retorna ao checkpoint.
+  - `Enter`, `P` ou `F4`: Troca o visual do skatista na hora.
+  - `Esc`: Abre o menu de pausa.
 - **F3:** Liga ou desliga o contador de FPS no canto da tela.
 
 ---

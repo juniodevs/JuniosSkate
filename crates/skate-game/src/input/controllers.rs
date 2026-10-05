@@ -99,6 +99,32 @@ impl ControllerInput {
             }
         }
     }
+
+    pub(crate) fn start_button_just_pressed(
+        &self,
+        slot: crate::splitscreen::ControllerSlot,
+        keys: Option<&bevy::input::ButtonInput<bevy::input::keyboard::KeyCode>>,
+    ) -> bool {
+        match slot {
+            crate::splitscreen::ControllerSlot::Gamepad(device) => {
+                if device >= DEVICE_SLOTS || self.status[device] != ControllerStatus::Ready {
+                    return false;
+                }
+                let pad = &self.pads[device];
+                if pad.count() == 0 {
+                    return false;
+                }
+                // Slot 4 é o botão Start (0x10)
+                pad.records().get(4).map_or(false, |r| r[1] & 0xff00_0000 != 0)
+            }
+            crate::splitscreen::ControllerSlot::Keyboard => {
+                let Some(keys) = keys else { return false; };
+                keys.just_pressed(bevy::input::keyboard::KeyCode::Enter)
+                    || keys.just_pressed(bevy::input::keyboard::KeyCode::KeyP)
+                    || keys.just_pressed(bevy::input::keyboard::KeyCode::F4)
+            }
+        }
+    }
     pub(crate) fn raw_input(&self) -> RawInput {
         self.status.iter().position(|s| *s == ControllerStatus::Ready)
             .map_or(RawInput::default(), |i| self.raw[i])

@@ -378,7 +378,12 @@ pub(crate) fn interact(
     if travel.open || travel.closed_this_frame || customiser.open || custom_models.open || mods.open {
         return;
     }
-    if keys.just_pressed(KeyCode::Escape) || nav.pressed & 0x10 != 0 || (menu.open && nav.pressed & 0x2000 != 0) {
+    let pause_toggle = keys.just_pressed(KeyCode::Escape)
+        || nav.pressed & 0x20 != 0
+        || (!split.is_split() && nav.pressed & 0x10 != 0)
+        || (menu.open && nav.pressed & 0x10 != 0)
+        || (menu.open && nav.pressed & 0x2000 != 0);
+    if pause_toggle {
         if menu.open && menu.multiplayer && (menu.browser || menu.network_page != 0) {
             menu.browser = false;
             if menu.network_page==1 {menu.browser=true;menu.network_page=0;menu.selected=8;}
@@ -887,7 +892,7 @@ fn labels(
         "Diagnostics stay in this menu; gameplay shows names and ping only.".into()
     } else if menu.multiplayer && menu.network_page == 5 {
         format!(
-            "Conecte os controles USB/XInput ou use Teclado. Cada tela roda com fisica e camera proprias.\nTotal ativo: {} jogador(es). Pressione ESC para jogar.",
+            "Conecte os controles ou Teclado. Cada tela roda com fisica e camera proprias.\nAperte START no jogo para trocar o visual/skin do skatista (ou Enter/P/F4 no teclado).\nTotal ativo: {} jogador(es). Pressione ESC ou Back para jogar/pausar.",
             split.player_count
         )
     } else if menu.browser {

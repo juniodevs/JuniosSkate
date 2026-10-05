@@ -31,7 +31,7 @@ pub(crate) struct Entry {
     asset_prefix: String,
 }
 impl Entry {
-    fn asset_path(&self, file: &str) -> String {
+    pub(crate) fn asset_path(&self, file: &str) -> String {
         let prefix = if self.asset_prefix.is_empty() { "characters://" } else { &self.asset_prefix };
         format!("{prefix}entries/{}/{file}", self.id)
     }
@@ -134,6 +134,12 @@ impl CustomModels {
     }
     pub fn request_stock(&mut self) {
         self.request = Some(None);
+    }
+    pub(crate) fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
+    pub(crate) fn request_model(&mut self, id: Option<String>) {
+        self.request = Some(id);
     }
 }
 pub(crate) fn library_path() -> PathBuf {

@@ -256,15 +256,20 @@ pub struct ExtraPlayerSim {
     pub controls: crate::physics::PlayerControls,
     pub camera: crate::camera::CameraRuntime,
     pub root_entity: Entity,
+    pub character_entity: Option<Entity>,
     pub camera_entity: Entity,
     pub animation: crate::animation::AnimationStatus,
     pub marker: ExtraPlayerMarkerState,
+    pub model_index: usize,
+    pub model_name: String,
 }
 
 #[derive(Resource, Default)]
 pub struct SplitScreenSims {
     pub players: Vec<ExtraPlayerSim>,
     pub current_map: Option<PathBuf>,
+    pub p1_model_index: usize,
+    pub p1_model_name: String,
 }
 
 fn sync_split_players(
@@ -278,6 +283,7 @@ fn sync_split_players(
     target: Option<Res<crate::graphics_menu::SceneTarget>>,
     retail: Res<crate::retail_render::RetailScene>,
     p1_physics: Option<Res<crate::physics::GamePhysics>>,
+    custom_models: Option<Res<crate::custom_models::CustomModels>>,
 ) {
     if sims.current_map != config.map_path {
         for sim in sims.players.drain(..) {
@@ -346,14 +352,29 @@ fn sync_split_players(
             }
         };
 
-        let character_scene = server.load(GltfAssetLabel::Scene(0).from_asset(manifest.0.character_scene.clone()));
+        let entries = custom_models.as_ref().map(|m| m.entries()).unwrap_or(&[]);
+        let initial_model_idx = if entries.is_empty() { 0 } else { i % (entries.len() + 1) };
+        let (initial_scene, initial_name) = if initial_model_idx == 0 || entries.is_empty() {
+            (
+                server.load(GltfAssetLabel::Scene(0).from_asset(manifest.0.character_scene.clone())),
+                "Skatista Padrão".to_string(),
+            )
+        } else {
+            let entry = &entries[initial_model_idx - 1];
+            (
+                server.load(GltfAssetLabel::Scene(0).from_asset(entry.asset_path("character.glb"))),
+                entry.name.clone(),
+            )
+        };
+
+        let mut char_ent = None;
         let root_entity = commands.spawn((
             SplitPlayerRoot(i),
             Transform::from_translation(Vec3::new(spawn.translation.x, spawn.translation.y, spawn.translation.z)),
             Visibility::Inherited,
             Name::new(format!("Player {}", i + 1)),
         )).with_children(|parent| {
-            parent.spawn(SceneRoot(character_scene));
+            char_ent = Some(parent.spawn(SceneRoot(initial_scene)).id());
         }).id();
 
         let fallback_cam_pos = Vec3::new(spawn.translation.x, spawn.translation.y, spawn.translation.z) + Vec3::new(0.0, 1.8, 3.5);
@@ -402,12 +423,15 @@ fn sync_split_players(
             controls,
             camera,
             root_entity,
+            character_entity: char_ent,
             camera_entity,
             animation: crate::animation::AnimationStatus::default(),
             marker: ExtraPlayerMarkerState {
                 marker: Some(initial_marker),
                 ..default()
             },
+            model_index: initial_model_idx,
+            model_name: initial_name,
         });
         info!("SplitScreen: initialized Player {}", i + 1);
     }
@@ -654,6 +678,74 @@ fn pose_split_characters(
     }
 }
 
+fn handle_character_swap(
+    mut commands: Commands,
+    split: Res<SplitScreen>,
+    mut sims: ResMut<SplitScreenSims>,
+    custom_models: Option<ResMut<crate::custom_models::CustomModels>>,
+    manifest: Res<crate::assets::AssetManifest>,
+    server: Res<AssetServer>,
+    input: Option<Res<crate::input::ControllerInput>>,
+    keys: Option<Res<ButtonInput<KeyCode>>>,
+    menu: Option<Res<crate::graphics_menu::Menu>>,
+) {
+    if !crate::graphics_menu::gameplay_active(menu) || !split.is_split() {
+        return;
+    }
+    let Some(input) = input.as_ref() else { return; };
+    let Some(mut custom_models) = custom_models else { return; };
+    let entries = custom_models.entries().to_vec();
+    let total_options = entries.len() + 1;
+    if total_options == 0 {
+        return;
+    }
+
+    // --- Jogador 1 (Slot P1) ---
+    let p1_slot = split.controllers[0];
+    let p1_pressed = input.start_button_just_pressed(p1_slot, keys.as_deref());
+    if p1_pressed {
+        sims.p1_model_index = (sims.p1_model_index + 1) % total_options;
+        if sims.p1_model_index == 0 {
+            custom_models.request_model(None);
+            sims.p1_model_name = "Skatista Padrão".to_string();
+            info!("SplitScreen P1 selecionou modelo: Skatista Padrão");
+        } else {
+            let entry = &entries[sims.p1_model_index - 1];
+            custom_models.request_model(Some(entry.id.clone()));
+            sims.p1_model_name = entry.name.clone();
+            info!("SplitScreen P1 selecionou modelo: {}", entry.name);
+        }
+    }
+
+    // --- Jogadores Extras (P2, P3, P4) ---
+    for sim in &mut sims.players {
+        if sim.player_index >= split.player_count {
+            continue;
+        }
+        let slot = split.controllers.get(sim.player_index).copied().unwrap_or(ControllerSlot::Keyboard);
+        let pressed = input.start_button_just_pressed(slot, keys.as_deref());
+        if pressed {
+            sim.model_index = (sim.model_index + 1) % total_options;
+            if let Some(old_ent) = sim.character_entity.take() {
+                commands.entity(old_ent).despawn();
+            }
+            let new_scene = if sim.model_index == 0 {
+                sim.model_name = "Skatista Padrão".to_string();
+                server.load(GltfAssetLabel::Scene(0).from_asset(manifest.0.character_scene.clone()))
+            } else {
+                let entry = &entries[sim.model_index - 1];
+                sim.model_name = entry.name.clone();
+                server.load(GltfAssetLabel::Scene(0).from_asset(entry.asset_path("character.glb")))
+            };
+            let new_ent = commands.spawn(SceneRoot(new_scene)).id();
+            commands.entity(sim.root_entity).add_child(new_ent);
+            sim.character_entity = Some(new_ent);
+            sim.animation = crate::animation::AnimationStatus::default();
+            info!("SplitScreen P{} selecionou modelo: {}", sim.player_index + 1, sim.model_name);
+        }
+    }
+}
+
 pub struct SplitScreenPlugin;
 
 impl Plugin for SplitScreenPlugin {
@@ -669,7 +761,7 @@ impl Plugin for SplitScreenPlugin {
             )
             .add_systems(
                 Update,
-                (update_split_cameras, bind_split_characters, pose_split_characters)
+                (handle_character_swap, update_split_cameras, bind_split_characters, pose_split_characters)
                     .chain()
                     .after(crate::camera::present),
             );
