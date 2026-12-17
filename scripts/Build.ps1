@@ -1,4 +1,4 @@
-﻿param(
+param(
     [switch]$StageOnly,
     [switch]$WithRelay,
     [switch]$Dev,
