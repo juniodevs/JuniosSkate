@@ -887,7 +887,7 @@ impl Vm {
                 HookTriggers::new().every_nth_instruction(LUA_INSTRUCTIONS_PER_BUDGET_UNIT as u32),
                 move |_, _| {
                     if counter
-                        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1))
+                        .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1))
                         .is_err()
                     {
                         return Err(mlua::Error::RuntimeError(

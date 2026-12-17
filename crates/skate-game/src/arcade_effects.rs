@@ -1,5 +1,5 @@
-//! Arcade skate effects: perspective energy grid, stylized sparks, tricklines (motion trails),
-//! and wheel fire. Binds to board physics, tricks/combos, menu interactivity, and multi-player splitscreen.
+//! Arcade skate effects: perspective energy grid, stylized sparks, and wheel fire.
+//! Binds to board physics, tricks/combos, menu interactivity, and multi-player splitscreen.
 use bevy::prelude::*;
 use skate_core::physics::board::BodyId;
 use crate::splitscreen::{SplitScreen, SplitScreenSims};
@@ -17,7 +17,6 @@ impl Plugin for ArcadeEffectsPlugin {
                     update_arcade_state,
                     render_perspective_grid,
                     render_sparks,
-                    render_tricklines,
                     render_wheel_fire,
                 )
                     .chain()
@@ -38,7 +37,6 @@ pub(crate) struct SkaterArcadeState {
     pub deck_velocity: Vec3,
     pub combo_multiplier: f32,
     pub trick_intensity: f32,
-    pub wheel_trails: [Vec<TrailPoint>; 4],
     pub idle_spark_timer: f32,
 }
 
@@ -54,7 +52,6 @@ impl Default for SkaterArcadeState {
             deck_velocity: Vec3::ZERO,
             combo_multiplier: 1.0,
             trick_intensity: 0.0,
-            wheel_trails: [Vec::new(), Vec::new(), Vec::new(), Vec::new()],
             idle_spark_timer: 0.0,
         }
     }
@@ -112,14 +109,6 @@ pub(crate) struct ArcadeSpark {
     pub size: f32,
     pub color_core: Color,
     pub color_tail: Color,
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct TrailPoint {
-    pub pos: Vec3,
-    pub age: f32,
-    pub speed: f32,
-    pub intensity: f32,
 }
 
 pub(crate) struct WheelFlame {
@@ -402,62 +391,7 @@ fn update_arcade_state(
     }
 
     // ---------------------------------------------------------
-    // 5. WHEEL TRAILS / TRICKLINES (PER PLAYER)
-    // ---------------------------------------------------------
-    for p_idx in 0..active_players {
-        let p_state = &mut state.skaters[p_idx];
-        for w in 0..4 {
-            let wheel_pos = p_state.wheel_positions[w];
-            let wheel_vel = p_state.wheel_velocities[w];
-            let speed = wheel_vel.length();
-
-            let should_record = !is_menu_open && p_state.is_on_board && (speed > 1.8 || p_state.trick_intensity > 0.25);
-            if should_record {
-                let intensity = (speed / 8.0).clamp(0.2, 1.0) + p_state.trick_intensity * 0.5;
-                p_state.wheel_trails[w].push(TrailPoint {
-                    pos: wheel_pos,
-                    age: 0.0,
-                    speed,
-                    intensity,
-                });
-            }
-
-            for pt in &mut p_state.wheel_trails[w] {
-                pt.age += dt;
-            }
-            let max_age = 0.45;
-            p_state.wheel_trails[w].retain(|pt| pt.age < max_age);
-            let trail_len = p_state.wheel_trails[w].len();
-            if trail_len > 60 {
-                let excess = trail_len - 60;
-                p_state.wheel_trails[w].drain(0..excess);
-            }
-
-            if should_record && p_state.wheel_trails[w].len() > 6 && (cur_time * 60.0) as usize % 8 == 0 {
-                let last_opt = p_state.wheel_trails[w].last().map(|p| (p.pos, p.speed));
-                if let Some((last_pos, last_speed)) = last_opt {
-                    if last_speed > 2.8 {
-                        let seed = cur_time + p_idx as f32 * 5.0;
-                        let jitter = Vec3::new((seed * 41.0).sin() * 0.03, 0.01, (seed * 53.0).cos() * 0.03);
-                        new_sparks.push(ArcadeSpark {
-                            pos: last_pos + jitter,
-                            prev_pos: last_pos,
-                            vel: Vec3::new(0.0, 0.3 + (seed * 29.0).sin().abs() * 0.6, 0.0),
-                            curve_accel: Vec3::new((seed * 15.0).sin() * 2.0, -1.5, (seed * 19.0).cos() * 2.0),
-                            life: 0.0,
-                            max_life: 0.20,
-                            size: 0.03,
-                            color_core: Color::srgb(0.2, 1.0, 0.9),
-                            color_tail: Color::srgb(0.0, 0.6, 1.0),
-                        });
-                    }
-                }
-            }
-        }
-    }
-
-    // ---------------------------------------------------------
-    // 6. WHEEL FIRE (PER PLAYER)
+    // 5. WHEEL FIRE (PER PLAYER)
     // ---------------------------------------------------------
     for p_idx in 0..active_players {
         let p_state = &state.skaters[p_idx];
@@ -830,58 +764,6 @@ fn render_sparks(state: Res<ArcadeVisualState>, mut gizmos: Gizmos) {
     }
 }
 
-/// Renders TRICKLINES: stylized motion ribbons trailing each wheel of every active player.
-fn render_tricklines(state: Res<ArcadeVisualState>, mut gizmos: Gizmos) {
-    let base_color = Color::srgba(0.0, 0.95, 1.0, 0.9); // Electric neon cyan
-    let hot_color = Color::srgba(1.0, 0.92, 0.2, 1.0);  // High-energy yellow
-
-    for p_idx in 0..state.active_player_count {
-        let skater = &state.skaters[p_idx];
-        for wheel_idx in 0..4 {
-            let trail = &skater.wheel_trails[wheel_idx];
-            if trail.len() < 2 {
-                continue;
-            }
-
-            for i in 0..trail.len() - 1 {
-                let p0 = trail[i];
-                let p1 = trail[i + 1];
-
-                if (i % 6) == 0 {
-                    continue;
-                }
-
-                let age_factor = (1.0 - (p0.age / 0.7).clamp(0.0, 1.0)).powf(1.8);
-                let intensity_boost = (p0.intensity).clamp(0.3, 2.0);
-
-                let color = if p0.speed > 6.0 || skater.combo_multiplier >= 2.0 {
-                    hot_color
-                } else {
-                    base_color
-                };
-
-                let seg_color = match color {
-                    Color::Srgba(c) => Color::srgba(c.red, c.green, c.blue, c.alpha * age_factor * intensity_boost),
-                    _ => color,
-                };
-
-                gizmos.line(p0.pos, p1.pos, seg_color);
-
-                if p0.speed > 2.5 || state.nav_impulse > 0.2 {
-                    let tangent = (p1.pos - p0.pos).normalize_or_zero();
-                    let ribbon_offset = tangent.cross(Vec3::Y) * (0.018 * age_factor);
-                    let strand_color = match seg_color {
-                        Color::Srgba(c) => Color::srgba(c.red, c.green, c.blue, c.alpha * 0.5),
-                        _ => seg_color,
-                    };
-                    gizmos.line(p0.pos + ribbon_offset, p1.pos + ribbon_offset, strand_color);
-                    gizmos.line(p0.pos - ribbon_offset, p1.pos - ribbon_offset, strand_color);
-                }
-            }
-        }
-    }
-}
-
 /// Renders stylized cartoon wheel fire emitted along wheel rotation arcs.
 fn render_wheel_fire(state: Res<ArcadeVisualState>, mut gizmos: Gizmos) {
     for flame in &state.fire_particles {
@@ -947,29 +829,6 @@ mod tests {
             sparks.retain(|s| s.life < s.max_life);
         }
         assert!(sparks.is_empty(), "All burst sparks should have dissipated after 0.64s");
-    }
-
-    #[test]
-    fn wheel_trails_record_and_decay() {
-        let mut trail = Vec::new();
-        trail.push(TrailPoint {
-            pos: Vec3::new(0.0, 0.0, 0.0),
-            age: 0.0,
-            speed: 5.0,
-            intensity: 1.0,
-        });
-        trail.push(TrailPoint {
-            pos: Vec3::new(0.0, 0.0, 1.0),
-            age: 0.1,
-            speed: 5.5,
-            intensity: 1.2,
-        });
-        assert_eq!(trail.len(), 2);
-        for pt in &mut trail {
-            pt.age += 0.8;
-        }
-        trail.retain(|pt| pt.age < 0.75);
-        assert!(trail.is_empty(), "Aged trail points should be cleaned up");
     }
 
     #[test]

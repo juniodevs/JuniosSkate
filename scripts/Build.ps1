@@ -24,7 +24,10 @@ try {
     $executable = Join-Path $debugDirectory 'skate3rust.exe'
     if (-not (Test-Path -LiteralPath $executable)) { throw "Missing executable: $executable" }
     $readobj = Join-Path $env:ProgramFiles 'LLVM/bin/llvm-readobj.exe'
-    if (-not (Test-Path -LiteralPath $readobj)) { throw 'LLVM llvm-readobj is required to stage exact runtime DLL dependencies.' }
+    if (-not (Test-Path -LiteralPath $readobj)) {
+        $cmd = Get-Command 'llvm-readobj' -ErrorAction SilentlyContinue
+        if ($cmd) { $readobj = $cmd.Source } else { $readobj = $null }
+    }
     $rustLibraries = (& rustc --print target-libdir).Trim()
     if ($LASTEXITCODE -ne 0) { throw 'Could not locate Rust runtime libraries.' }
     $binDirectory = Join-Path $ProjectRoot 'bin'
@@ -41,6 +44,15 @@ try {
     }
     $queue = [System.Collections.Generic.Queue[string]]::new()
     $queue.Enqueue($executable)
+    if (-not $readobj) {
+        foreach ($dll in @(
+            (Get-ChildItem -Path $debugDirectory -Filter '*.dll' -ErrorAction SilentlyContinue)
+            (Get-ChildItem -Path (Join-Path $debugDirectory 'deps') -Filter '*.dll' -ErrorAction SilentlyContinue)
+            (Get-ChildItem -Path $rustLibraries -Filter 'std-*.dll' -ErrorAction SilentlyContinue)
+        )) {
+            $queue.Enqueue($dll.FullName)
+        }
+    }
     $seen = @{}
     $staged = @()
     while ($queue.Count -gt 0) {
@@ -58,23 +70,25 @@ try {
             Copy-Item -LiteralPath $pdb -Destination $symbolDestination -Force
             $staged += @{name = (Split-Path -Leaf $pdb); sha256 = (Get-StagedHash $symbolDestination)}
         }
-        $imports = & $readobj --coff-imports $source
-        if ($LASTEXITCODE -ne 0) { throw "Could not inspect DLL imports: $source" }
-        foreach ($line in $imports) {
-            if ($line -match '^\s+Name: (.+\.dll)$') {
-                $dependency = $Matches[1]
-                $found = $false
-                foreach ($directory in @($debugDirectory, (Join-Path $debugDirectory 'deps'), $rustLibraries)) {
-                    $candidate = Join-Path $directory $dependency
-                    if (Test-Path -LiteralPath $candidate) {
-                        $queue.Enqueue($candidate)
-                        $found = $true
-                        break
+        if ($readobj) {
+            $imports = & $readobj --coff-imports $source
+            if ($LASTEXITCODE -ne 0) { throw "Could not inspect DLL imports: $source" }
+            foreach ($line in $imports) {
+                if ($line -match '^\s+Name: (.+\.dll)$') {
+                    $dependency = $Matches[1]
+                    $found = $false
+                    foreach ($directory in @($debugDirectory, (Join-Path $debugDirectory 'deps'), $rustLibraries)) {
+                        $candidate = Join-Path $directory $dependency
+                        if (Test-Path -LiteralPath $candidate) {
+                            $queue.Enqueue($candidate)
+                            $found = $true
+                            break
+                        }
                     }
-                }
-                if (-not $found -and $dependency -notmatch '^(api-ms-|ext-ms-)' -and
-                    -not (Test-Path -LiteralPath (Join-Path $env:WINDIR "System32/$dependency"))) {
-                    throw "Runtime dependency not found: $dependency"
+                    if (-not $found -and $dependency -notmatch '^(api-ms-|ext-ms-)' -and
+                        -not (Test-Path -LiteralPath (Join-Path $env:WINDIR "System32/$dependency"))) {
+                        throw "Runtime dependency not found: $dependency"
+                    }
                 }
             }
         }
