@@ -15,8 +15,13 @@ use bevy::{
     prelude::*,
     render::extract_component::ExtractComponent,
     render::{
+        Render, RenderApp, RenderSystems,
+        extract_resource::{ExtractResource, ExtractResourcePlugin},
+        render_asset::RenderAssets,
+        renderer::RenderQueue,
+        storage::GpuShaderStorageBuffer,
         render_resource::{
-            AsBindGroup, Extent3d, Face, RenderPipelineDescriptor, SpecializedMeshPipelineError,
+            AsBindGroup, BufferUsages, Extent3d, Face, RenderPipelineDescriptor, SpecializedMeshPipelineError,
             TextureDimension, TextureFormat, TextureViewDescriptor, TextureViewDimension,
         },
         storage::ShaderStorageBuffer,
@@ -41,6 +46,14 @@ const MAX_PAGE_LAYERS: usize = 2048;
 
 /// scene.hlsl's retail world ALPHAREF is 30, not the portable 0.5.
 const ALPHA_REF: f32 = 30. / 255.;
+
+/// Shader family of the retail `environment.transparent` materials
+/// (`transparentenvironment_defaultPS` in `shaders_final.big`): chain-link
+/// fences, wire mesh, grilles. Diffuse^2 times the shadowed lightmap, scaled by
+/// the diffuse alpha (ALU 43), plus the lightmap-masked specular, with no normal
+/// map and no `kd`; the output alpha is the diffuse alpha squared (ALU 53). See
+/// the `fam == 16u` terms of `retail_world.wgsl`.
+pub(crate) const TRANSPARENT_ENVIRONMENT_FAMILY: u32 = 16;
 
 /// Shared per-frame state: shadow floor, animation clock and authored ocean PCA.
 /// Map-independent, so it is a fixed handle rather than a staged asset.
@@ -135,7 +148,7 @@ fn pack_slot(class: usize, layer: usize, clamp: bool) -> u32 {
 /// `shadow.w` gates every dynamic-shadow read in the world shader. Shadows are
 /// out of scope for v1 (RFC 1 D5), so it stays zero and the shader never touches
 /// the cascade bindings; re-enabling them is a write to this field.
-#[derive(Resource, Clone, Default)]
+#[derive(Resource, Clone, Default, ExtractResource)]
 pub(crate) struct FrameStateData {
     pub shadow: Vec4,
     pub clock: Vec4,
@@ -462,6 +475,10 @@ impl Definition {
             "water.default" | "water.alpha" | "water.skatepark"
         ) {
             33
+        } else if stored_family == 0 && shader == "environment.transparent" {
+            // Map packages exported before the converter knew this family
+            // stored 0 and drew as opaque family 1; classify them on load.
+            TRANSPARENT_ENVIRONMENT_FAMILY
         } else {
             stored_family
         };
@@ -525,6 +542,7 @@ impl Definition {
 
     pub(crate) fn supported(&self, tuning: &MaterialTuning) -> bool {
         (1..=13).contains(&self.family)
+            || self.family == TRANSPARENT_ENVIRONMENT_FAMILY
             || match self.family {
                 14 | 32 => tuning.rows.get(&self.shader).is_some_and(|r| !r.is_empty()),
                 31 => {
@@ -772,6 +790,7 @@ impl MaterialTable {
         // texture ids it wants, so page sizing can see the whole demand.
         let mut requests: Vec<Option<Request>> = Vec::with_capacity(map.materials.len());
         let mut unsupported = 0usize;
+        let mut unsupported_shaders = std::collections::BTreeMap::<String, usize>::new();
         for material in &map.materials {
             let definition = material
                 .retail_definition
@@ -783,6 +802,9 @@ impl MaterialTable {
                 // second world material path to fall back to (RFC 1 D8), so an
                 // unsupported family renders as plain diffuse plus lightmap.
                 unsupported += 1;
+                *unsupported_shaders
+                    .entry(format!("{} (family {})", definition.shader, definition.family))
+                    .or_default() += 1;
                 definition.family = 1;
             }
             requests.push(Some(Request::new(
@@ -796,7 +818,7 @@ impl MaterialTable {
         }
         if unsupported > 0 {
             warn!(
-                "{unsupported} of {} world materials use an unsupported shader family and render as family 1",
+                "{unsupported} of {} world materials use an unsupported shader family and render as family 1: {unsupported_shaders:?}",
                 map.materials.len()
             );
         }
@@ -1369,13 +1391,13 @@ fn load_pca(mut commands: Commands, config: Res<crate::config::Config>) {
 }
 
 fn initialize_frame_state(mut buffers: ResMut<Assets<ShaderStorageBuffer>>) {
-    if let Err(error) = buffers.insert(
-        FRAME_STATE.id(),
-        ShaderStorageBuffer::new(
-            &FrameStateData::default().encode(),
-            RenderAssetUsages::RENDER_WORLD,
-        ),
-    ) {
+    let mut buffer = ShaderStorageBuffer::new(
+        &FrameStateData::default().encode(),
+        RenderAssetUsages::RENDER_WORLD,
+    );
+    // Written in place every frame by `write_frame_state`.
+    buffer.buffer_description.usage |= BufferUsages::COPY_DST;
+    if let Err(error) = buffers.insert(FRAME_STATE.id(), buffer) {
         // Without this buffer every world bind group is unsatisfiable, so the
         // whole map would render black. Fail loudly.
         error!("could not install the shared frame state buffer: {error}");
@@ -1387,18 +1409,74 @@ fn initialize_frame_state(mut buffers: ResMut<Assets<ShaderStorageBuffer>>) {
 /// bindings entirely.
 fn advance_frame_state(
     mut state: ResMut<FrameStateData>,
-    mut buffers: ResMut<Assets<ShaderStorageBuffer>>,
     time: Res<Time>,
     pca: Option<Res<OceanPca>>,
+    mut animation: Local<WaterAnimation>,
 ) {
     state.clock.x = time.elapsed_secs();
+    state.clock.z = animation.presentation_frame(time.elapsed_secs_f64());
     if let Some(pca) = pca {
-        let frame = ((time.elapsed_secs_f64() * f64::from(pca.hz)) as usize) % pca.frames.len();
+        let frame = usize::from(animation.frame) % pca.frames.len();
         state.pca = pca.frames[frame].map(Vec4::from_array);
         state.clock.y = 1.;
     }
-    if let Some(buffer) = buffers.get_mut(&FRAME_STATE) {
-        buffer.data = Some(state.encode());
+}
+
+/// The timing branch of TU3 0x82790858; initialization is 0x827905B0.
+/// The scroll clock advances per update, independently of the supplied dt.
+/// The value is published before the >5 reset. PCA advances at most once
+/// per update, uses a strict comparison, and its native counter wraps at u16.
+/// This preserves the routine's behavior; host update cadence is separate
+/// from original-hardware frame pacing.
+#[derive(Default)]
+struct WaterAnimation {
+    scroll: f32,
+    remainder: f32,
+    frame: u16,
+    presentation_tick: u64,
+    published_scroll: f32,
+}
+
+impl WaterAnimation {
+    /// Host adapter: preserve the console presentation cadence independently
+    /// of an unlocked PC renderer. The recovered routine below still runs
+    /// once per logical presentation tick, with its original f32 operations.
+    fn presentation_frame(&mut self, elapsed: f64) -> f32 {
+        let target = (elapsed * 30.0) as u64 + 1;
+        while self.presentation_tick < target {
+            self.published_scroll = self.advance(f32::from_bits(0x3d08_8889));
+            self.presentation_tick += 1;
+        }
+        self.published_scroll
+    }
+
+    fn advance(&mut self, dt: f32) -> f32 {
+        self.scroll += f32::from_bits(0x3c88_8889);
+        let published = self.scroll;
+        if self.scroll > 5.0 {
+            self.scroll = 0.0;
+        }
+        self.remainder += dt;
+        let period = f32::from_bits(0x3d08_8889);
+        if self.remainder > period {
+            self.remainder -= period;
+            self.frame = self.frame.wrapping_add(1);
+        }
+        published
+    }
+}
+
+/// Uploads this frame's state into the one GPU buffer every world material
+/// bound at preparation. Replacing the asset's data instead (as before) makes
+/// Bevy create a new GPU buffer that no existing material bind group sees, so
+/// the clock, ocean PCA and shadow floor stayed at their first values.
+fn write_frame_state(
+    state: Res<FrameStateData>,
+    buffers: Res<RenderAssets<GpuShaderStorageBuffer>>,
+    queue: Res<RenderQueue>,
+) {
+    if let Some(buffer) = buffers.get(FRAME_STATE.id()) {
+        queue.write_buffer(&buffer.buffer, 0, &state.encode());
     }
 }
 
@@ -1421,8 +1499,15 @@ impl Plugin for RetailRenderPlugin {
                 crate::retail_character::CharacterLightingPlugin,
                 crate::retail_exposure::RetailExposurePlugin,
             ))
+            .add_plugins(ExtractResourcePlugin::<FrameStateData>::default())
             .add_systems(Startup, (initialize_frame_state, load_pca))
             .add_systems(Update, advance_frame_state);
+        if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
+            render_app.add_systems(
+                Render,
+                write_frame_state.in_set(RenderSystems::PrepareResources),
+            );
+        }
     }
 }
 
@@ -1608,6 +1693,37 @@ mod tests {
     }
 
     #[test]
+    fn native_water_clock_preserves_boundaries_and_hitches() {
+        let mut clock = WaterAnimation::default();
+        let period = f32::from_bits(0x3d08_8889);
+        assert_eq!(clock.advance(period).to_bits(), 0x3c88_8889);
+        assert_eq!(clock.frame, 0); // Equal is not greater.
+        clock.advance(period);
+        assert_eq!(clock.frame, 1);
+        clock.advance(1.0);
+        assert_eq!(clock.frame, 2); // A hitch does not run a catch-up loop.
+        clock.frame = u16::MAX;
+        clock.advance(period);
+        assert_eq!(clock.frame, 0);
+        clock.scroll = 5.0;
+        assert!(clock.advance(0.0) > 5.0); // Publish, then reset.
+        assert_eq!(clock.scroll, 0.0);
+        assert_eq!(clock.advance(0.0).to_bits(), 0x3c88_8889);
+    }
+
+    #[test]
+    fn water_animation_is_independent_of_host_render_rate() {
+        let mut fast = WaterAnimation::default();
+        let mut slow = WaterAnimation::default();
+        for i in 0..=400 { fast.presentation_frame(f64::from(i) / 400.0); }
+        for i in 0..=30 { slow.presentation_frame(f64::from(i) / 30.0); }
+        assert_eq!(fast.presentation_tick, slow.presentation_tick);
+        assert_eq!(fast.frame, slow.frame);
+        assert_eq!(fast.published_scroll.to_bits(), slow.published_scroll.to_bits());
+        assert_eq!(fast.remainder.to_bits(), slow.remainder.to_bits());
+    }
+
+    #[test]
     fn gpu_struct_sizes_match_the_shader() {
         let mut bytes = Vec::new();
         WorldParams::default().encode(&mut bytes);
@@ -1619,6 +1735,7 @@ mod tests {
         assert_eq!(bytes.len(), MaterialSlots::SIZE);
 
         assert_eq!(FrameStateData::default().encode().len(), FrameStateData::SIZE);
+
     }
 
     #[test]
@@ -1711,5 +1828,60 @@ mod tests {
                 "{class:?} must report Opaque exactly when it drops the discard"
             );
         }
+    }
+
+    /// A retail definition record with the shader name, stored family and
+    /// diffuse / lightmap / specular bindings, no parameters.
+    fn transparent_definition(shader: &str, family: u32) -> Vec<u8> {
+        fn text(out: &mut Vec<u8>, value: &str) {
+            out.extend_from_slice(&(value.len() as u32).to_le_bytes());
+            out.extend_from_slice(value.as_bytes());
+        }
+        let mut out = vec![0u8; 16];
+        text(&mut out, shader);
+        for value in [family, 2, 3] {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        for (i, role) in ["diffuse", "lightmap", "specular"].into_iter().enumerate() {
+            text(&mut out, role);
+            for value in [i as u32 + 1, 0, 0, 0] {
+                out.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+        out.extend_from_slice(&0u32.to_le_bytes());
+        text(&mut out, "");
+        out
+    }
+
+    #[test]
+    fn transparent_environment_takes_its_own_family() {
+        // Packages exported before the converter knew the family stored 0 and
+        // drew chain-link fences as opaque family 1.
+        for stored in [0, TRANSPARENT_ENVIRONMENT_FAMILY] {
+            let bytes = transparent_definition("environment.transparent", stored);
+            let definition = Definition::parse(&bytes).expect("parses");
+            assert_eq!(definition.family, TRANSPARENT_ENVIRONMENT_FAMILY, "stored {stored}");
+            assert!(definition.supported(&MaterialTuning::default()));
+        }
+        // Other shaders keep their stored family.
+        let reflective = Definition::parse(&transparent_definition("environment.reflective_trans", 13)).unwrap();
+        assert_eq!(reflective.family, 13);
+        let unknown = Definition::parse(&transparent_definition("incandescent.transparent", 0)).unwrap();
+        assert_eq!(unknown.family, 0);
+    }
+
+    #[test]
+    fn transparent_environment_shader_matches_retail() {
+        let src = include_str!("retail_world.wgsl");
+        // transparentenvironment_defaultPS 39, 43, 53: alpha-scaled light, alpha^2 out.
+        assert!(src.contains("if fam == 13u || fam == 16u { lin = lml*d*a.a; }"));
+        assert!(src.contains("if fam == 13u || fam == 16u { alpha *= alpha; }"));
+        assert!(src.contains("if fam >= 7u { alpha = a.a; }"));
+        // Shadowed lightmap and the m_params multiplier like the other world families.
+        assert!(src.contains("(fam<=8u || fam==13u || fam==16u)"));
+        assert!(src.contains("if fam <= 8u || fam == 13u || fam == 16u { fog_a *= p.surface.w; }"));
+        // No normal map read: the retail program fetches none.
+        let normal_read = src.lines().find(|l| l.contains("sample_normal_map(slot,i.uv,g)")).unwrap();
+        assert!(!normal_read.contains("16u"), "{normal_read}");
     }
 }

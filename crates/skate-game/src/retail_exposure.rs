@@ -143,7 +143,10 @@ fn load(
     }
 }
 
-fn advance(time: Res<Time>, mut settings: ResMut<Settings>) {
+fn advance(
+    time: Res<Time>,
+    mut settings: ResMut<Settings>,
+) {
     settings.timing.x = time.delta_secs().clamp(0., 0.05);
 }
 

@@ -80,7 +80,8 @@ pub(super) fn query_pools(
                         fraction: 0.,
                         volume_parameter: [0.; 3],
                     };
-                    if triangle_segment(&mut hit, line.start, delta, vertices, line.radius, 0.) {
+                    if triangle_segment(&mut hit, line.start, delta, vertices, line.radius, 0.)
+                    {
                         // Native outer leaf uses fsel, including its unordered choice.
                         let lower = if -hit.fraction >= 0. {
                             0.

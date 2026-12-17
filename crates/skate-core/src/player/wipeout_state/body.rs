@@ -59,6 +59,7 @@ pub fn set_wipeout_drag(body:&mut SkeletonBody,drag:f32) {
 }
 ///82BE3998. Source uses cached physical-record positions before the live writes.
 pub fn special_surface(body:&mut SkeletonBody,height:f32) {
+    // 82BE3A70..3B38 tests cached part depth only; no world/floor-depth gate.
     const WEIGHTS:[f32;23]=[1.7,1.5,1.2,1.0,1.0,1.0,1.2,1.0,1.0,1.0,
         1.2,1.0,1.0,1.0,0.5,0.5,0.5,0.6,0.5,0.5,0.5,0.6,1.0];
     for i in 1..24 {

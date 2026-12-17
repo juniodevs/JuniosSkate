@@ -122,6 +122,31 @@ impl Drop for Cache {
 }
 
 pub fn validate_package(path: &Path) -> Result<Manifest, String> {
+    validate_package_content(path).map(|(manifest, _)| manifest)
+}
+
+/// [`validate_package`] plus the deep check of the package's audio content overlay
+/// (`audio.json`: schema and every file it names; None without one).
+pub fn validate_package_content(path: &Path) -> Result<(Manifest, Option<crate::audio_content::Loaded>), String> {
+    validate_package_content_at(path).map(|(manifest, audio, _)| (manifest, audio))
+}
+
+/// Owns a validated package's extraction for as long as callers read its files.
+pub struct PackageRoot {
+    path: PathBuf,
+    _cache: Cache,
+}
+impl PackageRoot {
+    pub fn as_path(&self) -> &Path { &self.path }
+}
+impl std::ops::Deref for PackageRoot {
+    type Target = Path;
+    fn deref(&self) -> &Path { &self.path }
+}
+
+/// [`validate_package_content`], also returning an owner of the package's root.
+/// A ZIP's extraction stays alive until the returned root is dropped.
+pub fn validate_package_content_at(path: &Path) -> Result<(Manifest, Option<crate::audio_content::Loaded>, PackageRoot), String> {
     let source = path.canonicalize().map_err(|e| e.to_string())?;
     let mut cache = Cache::default();
     let root = if source.is_dir() {
@@ -144,7 +169,8 @@ pub fn validate_package(path: &Path) -> Result<Manifest, String> {
         .set_mode(mlua::chunk::ChunkMode::Text)
         .into_function()
         .map_err(|e| e.to_string())?;
-    Ok(manifest)
+    let audio = crate::audio_content::load(&root)?;
+    Ok((manifest, audio, PackageRoot { path: root, _cache: cache }))
 }
 
 pub fn read_bounded(root: &Path, relative: &str, limit: u64) -> Result<Vec<u8>, String> {
@@ -222,7 +248,13 @@ pub fn write_temp(path: &Path, bytes: &[u8]) -> Result<(), String> {
 #[derive(Default)]
 pub(crate) struct Fingerprints {entries:HashMap<PathBuf,(Vec<(PathBuf,u64,std::time::SystemTime)>,u64)>}
 impl Fingerprints {
+    #[cfg(test)]
     pub fn get(&mut self,root:&Path,force:bool)->Result<u64,String> {
+        self.get_with_changes(root,force).map(|(hash,_)|hash)
+    }
+    /// The package's fingerprint and the files (relative, `/`-separated) whose size or time
+    /// changed, appeared or went since the last call (every file on the first call).
+    pub fn get_with_changes(&mut self,root:&Path,force:bool)->Result<(u64,Vec<String>),String> {
         fn walk(dir:&Path,out:&mut Vec<(PathBuf,u64,std::time::SystemTime)>)->Result<(),String> {
             for entry in fs::read_dir(dir).map_err(|e|e.to_string())? {
                 let entry=entry.map_err(|e|e.to_string())?;
@@ -232,14 +264,42 @@ impl Fingerprints {
             } Ok(())
         }
         let mut stamp=Vec::new();walk(root,&mut stamp)?;stamp.sort_by(|a,b|a.0.cmp(&b.0));
-        if !force {if let Some((old,hash))=self.entries.get(root){if old==&stamp{return Ok(*hash);}}}
-        let hash=fingerprint(root)?;self.entries.insert(root.to_owned(),(stamp,hash));Ok(hash)
+        if !force {if let Some((old,hash))=self.entries.get(root){if old==&stamp{return Ok((*hash,Vec::new()));}}}
+        let rel=|p:&Path|p.strip_prefix(root).unwrap_or(p).to_string_lossy().replace('\\',"/");
+        let changed:Vec<String>=match self.entries.get(root) {
+            Some((old,_))=>{
+                let mut c:Vec<String>=stamp.iter().filter(|s|!old.contains(s)).map(|s|rel(&s.0)).collect();
+                c.extend(old.iter().filter(|o|!stamp.iter().any(|s|s.0==o.0)).map(|o|rel(&o.0)));
+                c.sort();c.dedup();c
+            }
+            None=>stamp.iter().map(|s|rel(&s.0)).collect(),
+        };
+        let hash=fingerprint(root)?;self.entries.insert(root.to_owned(),(stamp,hash));Ok((hash,changed))
     }
 }
 
 #[cfg(test)]
 mod fingerprint_tests {
  use super::*;
+ #[test]
+ fn validated_zip_files_survive_until_the_returned_owner_is_dropped() {
+  let parent=std::env::temp_dir().join(format!("skate-validated-zip-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+  fs::create_dir_all(&parent).unwrap();
+  let archive=parent.join("test.zip");
+  let mut zip=zip::ZipWriter::new(fs::File::create(&archive).unwrap());
+  zip.start_file("mod.json",zip::write::SimpleFileOptions::default()).unwrap();
+  zip.write_all(br#"{"id":"zip-lifetime","api":2,"name":"ZIP lifetime","version":"1.0.0","author":"test","description":"test","entry":"main.lua"}"#).unwrap();
+  zip.start_file("main.lua",zip::write::SimpleFileOptions::default()).unwrap();
+  zip.write_all(b"return {}").unwrap();
+  zip.finish().unwrap();
+  let (_,_,root)=validate_package_content_at(&archive).unwrap();
+  let extracted=root.as_path().to_owned();
+  assert_eq!(fs::read(root.join("main.lua")).unwrap(),b"return {}");
+  drop(root);
+  assert!(!extracted.exists());
+  fs::remove_dir_all(parent).unwrap();
+ }
+
  #[test]
  fn failed_changed_archive_is_not_cached_as_the_old_package() {
   let root=std::env::temp_dir().join(format!("skate-zip-stamp-{}",std::process::id()));

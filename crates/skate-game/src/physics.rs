@@ -42,6 +42,7 @@ mod animation_input;
 mod animation_phase;
 mod biped_ground;
 mod frame;
+pub(crate) mod startup_check;
 #[cfg(debug_assertions)]
 mod dev_trace;
 mod grind;
@@ -463,6 +464,13 @@ pub(crate) fn advance_skater_frame(
     frame::advance(physics, skater, controls, graphs, actions, input_available, camera)
 }
 
+/// Collision+16 low 16 bits: the board's surface vote (82C08818, 12 when a board
+/// contact is water), as respawn reads it. Read-only, for game_audio (the audio
+/// record's `+813`, the board in water).
+pub(crate) fn board_surface(physics: &GamePhysics) -> u32 {
+    ground_runtime::active_surface(&physics.riding, &physics.board) & 0xffff
+}
+
 pub(crate) fn advance(
     mut physics: ResMut<GamePhysics>,
     mut skater: ResMut<SkaterRuntime>,
@@ -613,6 +621,22 @@ mod air_tests;
 #[cfg(test)]
 #[path = "tests/wipeout_playback.rs"]
 mod wipeout_tests;
+
+#[cfg(test)]
+#[path = "tests/water_drop.rs"]
+mod water_drop_tests;
+
+#[cfg(test)]
+#[path = "tests/grind_bail.rs"]
+mod grind_bail_tests;
+
+#[cfg(test)]
+#[path = "tests/audio_state_capture.rs"]
+mod audio_state_capture_tests;
+
+#[cfg(test)]
+#[path = "tests/trigger_points.rs"]
+mod trigger_points_tests;
 
 fn present(
     physics: Res<GamePhysics>,

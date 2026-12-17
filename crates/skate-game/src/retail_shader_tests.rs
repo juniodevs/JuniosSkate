@@ -18,6 +18,9 @@ use std::collections::HashMap;
 fn validate(source: &str, extras: &[&str]) -> naga::Module {
     let mut defs = HashMap::from([("MATERIAL_BIND_GROUP".into(), ShaderDefValue::UInt(3))]);
     for &name in [
+        // Bevy's mesh pipeline sets this for every mesh with positions
+        // (bevy_pbr mesh.rs); forward_io's Vertex only declares it then.
+        "VERTEX_POSITIONS",
         "VERTEX_UVS_A",
         "VERTEX_UVS_B",
         "VERTEX_TANGENTS",
@@ -32,6 +35,10 @@ fn validate(source: &str, extras: &[&str]) -> naga::Module {
     }
     let mut composer = Composer::default().with_capabilities(naga::valid::Capabilities::all());
     let fixtures = [
+        (
+            "fullscreen",
+            include_str!("../../../vendor/bevy_core_pipeline/src/fullscreen_vertex_shader/fullscreen.wgsl").to_string(),
+        ),
         (
             "forward",
             include_str!("../../../vendor/bevy_pbr/src/render/forward_io.wgsl").to_string(),
@@ -243,4 +250,10 @@ fn world_vertex_inputs_match_the_pinned_attribute_locations() {
     }
     locations.sort_unstable();
     assert_eq!(locations, [0, 1, 2, 3, 4, 5, 6]);
+}
+
+#[test]
+fn exposure_and_tone_shaders_validate() {
+    validate(include_str!("retail_exposure.wgsl"), &[]);
+    validate(include_str!("retail_tone.wgsl"), &[]);
 }

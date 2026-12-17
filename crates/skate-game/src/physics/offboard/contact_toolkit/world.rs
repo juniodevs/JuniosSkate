@@ -192,6 +192,8 @@ impl<'a> StaticScene<'a> {
                 if !triangle_segment(&mut hit, start, direction, vertices, probe.radius, 0.) {
                     continue;
                 }
+                // 82771D08 retains the authored packed surface, including water.
+                // State-specific handling belongs to ProcessOutput82DB8120.
                 let lower = if -hit.fraction >= 0. {
                     0.
                 } else {

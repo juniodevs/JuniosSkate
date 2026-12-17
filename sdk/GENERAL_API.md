@@ -2,7 +2,28 @@
 
 Manifest API remains `2`. Feature discovery uses compiled `sdk.capabilities`:
 `engine_access=1`, `command_results=1`, `native_bodies=1`,
-`input_override=1`, `player_physics=2`, `player_overlap=1`, `landed_details=1`.
+`input_override=1`, `controllers=1`, `action_ids=1`, `player_physics=2`, `player_overlap=1`, `landed_details=1`,
+`audio=4` (1: the mod's own WAVs, `sdk.audio.preload / play / update / stop / stop_all`; 2: posts to retail
+classes, globals, MixMap / global watch, `sdk.audio.info`; 3: `sdk.audio.play` goes through the game's mixer by
+default, with the retail emitter distance law, reverb send and panner (`native = false` keeps the Bevy voice; a
+positional sound's reach defaults to 40 m squared); 4: `sdk.audio.set_mixmap_input` (drive an input of a retail
+MixMap controller, e.g. the Master gains for a duck; owned, released on `nil` / stop) and `sdk.audio.seed`
+(a seedable audio random state for reproducible tests)), `audio_content=3` (an `audio.json` content overlay that
+replaces / adds retail audio by identity while the mod runs; 2: its `rules`; 3: content changes are swapped
+into the running audio without a restart (only a MixMap or grain change restarts it), `audio.json` and its files
+reload while the mod runs (the script keeps running), `add.projects` = the mod's own Csis projects), `audio_events=3`
+(`sdk.audio.subscribe / events`, observe; 2: `sdk.audio.rule`, declarative mute / replace / layer rules whose
+sound plays at the owner of the game's sound by default, following it; `play.at` = `owner` (with an `offset`),
+`world` (a fixed `position`) or `centre`, `play.falloff` the reach; 3: `play.frame = 'owner'` puts the `offset`
+in the owner's axes (right, up, facing), and a rule sound at a published emitter follows it when it moves),
+`audio_tuning=1` (`sdk.audio.set_tuning / tuning / tuned`: player / world / bus / reverb tuning while the mod runs)
+and `world_audio=4` (publishing cars, peds and skaters to the game's world audio; 2: `emitter` and `reverb_zone`
+objects; a mod emitter has its own emitter instance by default, `settings/audio.json` `"mod_emitter_slots":
+"shared"` makes it share retail's 5 with the map's emitters; 3: `slots = 'own'` gives a car or ped its own
+MixMap instance instead of retail's pools; 4: that is the default for a mod's cars and peds, as for its emitters:
+the 16 nearest own cars / 16 nearest own peds (all mods) within retail's list radii play, a farther one waits
+(`read(key).waiting`) and is never refused or moved into retail's pools; `slots = 'shared'` (alias `retail`,
+accepted by 3 too) puts one in retail's pools with the map's objects; `read(key).slots`, `info().own`); all declared in `skate.lua`, reference in `docs/hails-additions/16-audio-modding.md`.
 The host has no injury, vehicle or challenge rules. Those live in Lua.
 
 `deformation=1` adds optional impact-driven mesh/collider deformation.
@@ -19,12 +40,13 @@ reads the latest snapshot, without executing a new simulation step:
 | player | Mode, bail, stance, pose, velocity, scoring and transition counters | Existing player teleport, participation, attachment and gesture controls |
 | rig | Native bodies, anatomical joints, solver contacts and joint loads | `sdk.rig`, typed `sdk.bodies` impulses |
 | bodies | This mod's Rapier bodies and contacts | `sdk.physics` creation, geometry, forces, velocities, transforms, joints and motors |
-| input | Raw pad, keys and 18 mapped action values | `sdk.input.override_action` |
+| input | Raw pad, keys, 18 mapped action values and controller identity | `sdk.input.override_action` |
 | graphs | Live action/motion controller states, state times and active behavior IDs | `sdk.graphs.set_enabled` |
 | animation | Tick, pose generation and bone count | No arbitrary animation replacement or pose injection |
 | scoring | Current player scoring observations | No arbitrary native score/collector mutation |
 | world | Current map observation | Existing mod geometry and volume APIs; no rewriting map assets |
-| camera | Current camera observation | Existing follow, watch, mirror, rig, set, capture and release controls |
+| triggers | Map, custom-map and mod trigger volumes; who is inside; enter/exit `on_event`s | `sdk.triggers` mod volumes, map-volume switches, tracked bodies, query-shape constants |
+| camera | Current camera observation, Camera Angle (`angle`) | Existing follow, watch, mirror, rig, set, capture and release controls; `set_angle`, `tune_shot` (capability 4) |
 | network | Session identity, peers and mod state | Existing state publication, entity replication and authority-controlled operations |
 | commands | This mod's most recent command receipts | `sdk.commands.request` |
 
@@ -35,7 +57,7 @@ available. Menus can create a named pause-menu section and nested pages using
 Catalogs are larger and requested explicitly:
 
 ```lua
-sdk.engine.inspect("catalog", "graphs") -- or "scoring"
+sdk.engine.inspect("catalog", "graphs") -- or "scoring", "audio_catalog", "audio_tuning:<domain>[/path]"
 -- On a later callback:
 local result = sdk.commands.result("catalog")
 if result and result.ok then
@@ -182,6 +204,64 @@ This differs from `sdk.volumes`, which checks observed player root positions.
 with a value in `[-1,1]`; nil releases the slot. It applies at the next input
 publication and lasts until released or cleaned up. It leaves raw pad/key
 observations intact and respects menu/debug input suppression.
+`id` may also be a key of `sdk.input.action_ids` (`"a"`, `"left_stick_x"`, …);
+`sdk.input.action(id)` reads the current value the same way.
+
+### Gameplay action IDs
+
+The IDs are retail Skate 3's eighteen gameplay actions, registered in this
+order from the shipped `data/config/input.cfg` (the setup validates that file
+against this table). Values: sticks are −1..1 after the retail dead zone (right
+and up are positive); buttons are 0 or 1 (any non-zero value is pressed);
+triggers are 0..1, and ground grabs, board drop/throw and the bail request need
+exactly 1. The last column lists what the retail input listener publishes from
+the action (its intent names); the authored action/motion graphs then decide
+what that does in the current state. The main entries are checked by
+`skate-core` `input::gameplay_map::tests`, which drives each ID the way an
+override does and records the intents.
+
+| ID | Key | Retail action | Expression | Xbox 360 binding | Listener intents (meaning) |
+| --- | --- | --- | --- | --- | --- |
+| 64 | `left_stick_x` | `GP_LStickX` | `LStickR-LStickL` | Left stick X | Steer (`Turn`, `HardTurn`), `KickTurn`, `BodySpin`, powerslide (`LeftSlide`/`RightSlide` beyond 0.9 deflection), grind balance (`GrindBalanceX`, `PhysGrindTranslation`), off-board walking, `WipeoutControlX` |
+| 65 | `left_stick_y` | `GP_LStickY` | `LStickU-LStickD` | Left stick Y | Steering angle (with X), automatic push (profile option), off-board walking, `WipeoutControlY` |
+| 66 | `left_stick_click` | `GP_LStickIn` | `LStick` | Left stick click | `WipeOutRequest` (bail) with 69 and both triggers fully pressed |
+| 67 | `right_stick_x` | `GP_RStickX` | `RStickR-RStickL` | Right stick X | Flick-it trick gestures, `TweakX`, `BoardAdjustAngle`, `HandPlantTweakX`, `PhysGrindTranslation`, `OB_LookAtX`, `WipeoutGestureX` |
+| 68 | `right_stick_y` | `GP_RStickY` | `RStickU-RStickD` | Right stick Y | Flick-it trick gestures, `Manual` / `ManualBrake`, `TweakY`, `HandPlantTweakY`, `PhysGrindUpDown`, `OB_LookAtY` |
+| 69 | `right_stick_click` | `GP_RStickIn` | `RStick` | Right stick click | `WipeOutRequest` with 66 and both triggers; `OB_DoAirBodyTweak` |
+| 70 | `left_trigger` | `GP_LTrigger` | `LTrigger` | Left trigger | `LeftAirGrab` (> 0), `LeftGroundGrab` (= 1), `Crouch`; off board a full press is `OB_DropBoard` / `OB_RetrieveBoard`; part of `WipeOutRequest` |
+| 71 | `right_trigger` | `GP_RTrigger` | `RTrigger` | Right trigger | `RightAirGrab`, `RightGroundGrab`, `Crouch`; off board `OB_ThrowBoard`; `WipeOutPushOff`; part of `WipeOutRequest` |
+| 72 | `left_bumper` | `GP_LBumper` | `LBumper` | Left bumper | No intent of its own: wins over RB when both are pressed together; while held it suppresses the D-pad gestures and the board toggle (79) |
+| 73 | `right_bumper` | `GP_RBumper` | `RBumper` | Right bumper | `GrabWorld` (ledges, coping, handplants), `DarkCatch` / `NewDarkCatch`, `OB_DoAirBodyTweak`; suppresses D-pad gestures |
+| 74 | `dpad_up` | `GP_UDPad` | `DPadU` | D-pad up | `GestureUpStart` / `GestureUpHeld` |
+| 75 | `dpad_down` | `GP_DDPad` | `DPadD` | D-pad down | `GestureDownStart` / `GestureDownHeld` |
+| 76 | `dpad_left` | `GP_LDPad` | `DPadL` | D-pad left | `GestureLeftStart` / `GestureLeftHeld` |
+| 77 | `dpad_right` | `GP_RDPad` | `DPadR` | D-pad right | `GestureRightStart` / `GestureRightHeld` |
+| 78 | `x` | `GP_XFace` | `X` | X | `LeftPush` / `NewPush` / `Pushing`, `HandPlantOneFootLeft`, `OB_Jump` (off board), `WipeOutRecover` |
+| 79 | `y` | `GP_YFace` | `Y` | Y | `ToggleOffBoardState` / `NewToggleOffBoardState` (get off / back on the board) |
+| 80 | `a` | `GP_AFace` | `A` | A | `RightPush` / `NewPush` / `Pushing`, `HandPlantOneFootRight`, `OB_Sprint` (off board, while B is up), `WipeOutRecover` |
+| 81 | `b` | `GP_BFace` | `B` | B | `Brake`, `Dismount` / `NewDismount` (in the air the graphs choose dismount or a no-foot trick), `DarkCatch`, `HandPlantDismount`; blocks `OB_Sprint` |
+
+The session-marker combos (LB + D-pad) and the menus read the pad directly, not
+these actions. Example, a scripted ollie: `override_action('a', 1)` for 0.25 s,
+then `right_stick_y` −1 for 0.35 s and +1 for 0.25 s, then release both.
+
+### Controller identity
+
+`sdk.input.controller(slot)` returns the identity of the controller in slot
+0..3 (default: the slot gameplay reads) or nil; `sdk.input.controllers()`
+returns `{active, slots}`. Fields: `family` (`xbox360`, `xbox_one`,
+`xbox_elite`, `xinput_gamepad`, `playstation3/4/5`, `switch_pro`,
+`joycon_left/right/pair`, `standard`, XInput subtypes such as `wheel` or
+`guitar`, `unknown`), `name`, `vendor_id` / `product_id`, `backend` (`sdl` or
+`xinput`), `driver` (SDL device path, e.g. `XInput#0`), `xinput_subtype` and
+`wireless` (XInput only), `paddles` (reported by the driver) and
+`hardware_paddles` (the model has), `touchpad`, `misc_button`, `prompt_style`
+(`xbox`, `playstation`, `nintendo`), `face_labels` (printed names of the South,
+East, West and North buttons) and `summary`. It is read-only and does not
+change gameplay input: the button layout is positional for every pad (the
+South button is always the A action, also on Nintendo pads). Retail Skate 3
+only knew Xbox 360 pads, so the game's own prompts stay Xbox; a mod can use
+`face_labels` for its own UI.
 
 `sdk.graphs.read("action"|"motion")` reads the live controller.
 `sdk.graphs.set_enabled(graph, "state"|"transition"|"behavior", id, bool|nil)`

@@ -119,7 +119,7 @@ fn fragment(i: VertexOutput) -> @location(0) vec4<f32> {
     var alpha = 1.0;
     var lin = vec3<f32>(0.0);
     var baked = lm*lm;
-    if frame_state.shadow.w>0.0 && (fam<=8u || fam==13u) {
+    if frame_state.shadow.w>0.0 && (fam<=8u || fam==13u || fam==16u) {
         let view_z=(frame::view.view_from_world*i.world_position).z;
         for (var light_id=0u; light_id<frame::lights.n_directional_lights; light_id+=1u) {
             // The lightmapped receiver source contains only player/board casters.
@@ -170,9 +170,11 @@ fn fragment(i: VertexOutput) -> @location(0) vec4<f32> {
         lin=(cube*olm*olm*fres+ward*p.water[0].rgb)*p.water[1].y;
         alpha=1.0;
     } else if fam==30u || fam==33u {
-        let t=frame_state.clock.x;
+        // Native PCA update time: see retail_render::WaterAnimation.
+        let t=frame_state.clock.z;
         // Convert to original UVs for scale/scroll, then back to flipped rows.
         let raw_uv=vec2<f32>(i.uv.x,1.0-i.uv.y);
+        // water_defaultPS 11..13: c20 * c21.x, with no extra ripple scale.
         let uv_scale=select(1.0,p.water[3].x,fam==33u);
         let uv1=raw_uv*p.water[2].xy*uv_scale+p.water[1].xy*t;
         let uv2=raw_uv*p.water[2].zw*uv_scale+p.water[1].zw*t;
@@ -205,6 +207,8 @@ fn fragment(i: VertexOutput) -> @location(0) vec4<f32> {
                 1.0+2.0*(pca2.y-1.0)*p.water[0].z,(pca2.z*2.0-1.0)*p.water[0].z);
             let second=vec3<f32>((pca1.x*2.0-1.0)*p.water[0].w,
                 1.0+2.0*(pca1.y-1.0)*p.water[0].w,(pca1.z*2.0-1.0)*p.water[0].w);
+            // Instructions 47..54 and 69..71 normalize separate reflection
+            // and refraction vectors. There is no third wave or area blend.
             water_n=first*inverseSqrt(max(dot(first,first),1e-12));
             let refract=second*inverseSqrt(max(dot(second,second),1e-12));
             sample_uv+=0.02*refract.xz*vec2<f32>(1.0,-1.0);
@@ -241,6 +245,8 @@ fn fragment(i: VertexOutput) -> @location(0) vec4<f32> {
         var spec=ks*wm.x*vec3<f32>(2.1,1.8,1.5)*saturate(lml.g-0.1);
         if (flags & 64u)!=0u {
             let rv=vd-2.0*water_n*dot(vd,water_n);
+            // Instruction 95 uses the environment fetch without an added
+            // mip bias or color multiplier.
             let cube=bindings::sample_environment(slot,vec3<f32>(-rv.x,-rv.y,rv.z),log2(frame::view.viewport.w/640.0)).rgb;
             let lum=0.3*saturate(4.0*wm.y-2.6);
             spec+=cube*(lml.g+lum*(1.0-lml.g))*wm.y*1.5;
@@ -281,7 +287,8 @@ fn fragment(i: VertexOutput) -> @location(0) vec4<f32> {
         }
         var lml = baked;
         lin = lml*kd*d;
-        if fam == 13u { lin = lml*d*a.a; }
+        // transparentenvironment_defaultPS 39, 43: diffuse^2 * lightmap * alpha, no kd.
+        if fam == 13u || fam == 16u { lin = lml*d*a.a; }
         if (flags & 16u) != 0u {
             let lit = vec3<f32>(-0.14,0.5,0.9);
             let reflected = lit-2.0*wn*dot(wn,lit);
@@ -298,12 +305,13 @@ fn fragment(i: VertexOutput) -> @location(0) vec4<f32> {
             lin += cube*lum*masks.z*1.5;
         }
         if fam >= 7u { alpha = a.a; }
-        if fam == 13u { alpha *= alpha; }
+        // transparentenvironment_defaultPS 53: oC0.w = alpha * alpha.
+        if fam == 13u || fam == 16u { alpha *= alpha; }
     }
     var f = saturate(length(rpos)*p.fog_ramp.x+p.fog_ramp.y);
     if p.fog_ramp.z != 1.0 { f = pow(max(f,1e-6),p.fog_ramp.z); }
     var fog_a = 1.0+p.fog_color.a*f;
-    if fam <= 8u || fam == 13u { fog_a *= p.surface.w; }
+    if fam <= 8u || fam == 13u || fam == 16u { fog_a *= p.surface.w; }
     var xe = max((lin*fog_a+p.fog_color.rgb*f)*p.mode.w,vec3<f32>(0.0));
     // Reduced curve is the full curve with the linear input capped at one.
     if fam == 8u { xe = min(xe,vec3<f32>(1.0)); }

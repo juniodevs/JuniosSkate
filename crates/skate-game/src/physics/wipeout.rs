@@ -99,7 +99,8 @@ pub(super) fn check_after_physics(
         grind_locked_to_middle: skater.trajectory.selector.grind_locked_to_middle(),
         grind_normal: skater.trajectory.selector.grind_normal(),
     };
-    match skater.player_state.current() {
+    let state = skater.player_state.current();
+    match state {
         PhysicalStateId::FootPlant | PhysicalStateId::HandPlant => {
             let frame = observations.frame()?;
             if skater.player_state.current() == PhysicalStateId::HandPlant {

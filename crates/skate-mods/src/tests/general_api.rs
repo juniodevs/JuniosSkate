@@ -314,3 +314,145 @@ fn skyline_waits_for_spawn_receipt_and_reports_failure_without_disabling_mod() {
     );
     call("on_unload", &s);
 }
+
+/// `"enabled_by_default": false` keeps a mod off without a saved preference (dev / test mods),
+/// the manifest default keeps the old behaviour (on), and a saved preference wins.
+#[test]
+fn opt_in_mods_start_disabled_without_a_preference() {
+    let base = std::env::temp_dir().join(format!("skate-opt-in-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let (root, prefs) = (base.join("mods"), base.join("prefs"));
+    for (dir, id, extra) in [("a", "tests.on", ""), ("b", "tests.optin", r#","enabled_by_default":false"#)] {
+        let d = root.join(dir);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("main.lua"), "return {}").unwrap();
+        std::fs::write(
+            d.join("mod.json"),
+            format!(r#"{{"id":"{id}","api":2,"name":"t","version":"1.0.0","author":"t","description":"t","entry":"main.lua"{extra}}}"#),
+        )
+        .unwrap();
+    }
+    let mut m = crate::Manager::new(root.clone(), prefs.clone());
+    m.scan(true);
+    assert!(m.packages["tests.on"].enabled, "{:?}", m.diagnostics);
+    assert!(!m.packages["tests.optin"].enabled);
+    // A saved preference wins.
+    std::fs::create_dir_all(&prefs).unwrap();
+    std::fs::write(prefs.join("tests.optin.json"), r#"{"enabled":true}"#).unwrap();
+    let mut m = crate::Manager::new(root, prefs);
+    m.scan(true);
+    assert!(m.packages["tests.optin"].enabled);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// Doc 16 L7: editing a running mod's `audio.json` or a file it names reloads only the audio
+/// content (the game hot-swaps it): the script keeps running and the changed files are handed
+/// over once; editing anything else (the script) reloads the mod as before.
+#[test]
+fn audio_only_edits_keep_the_script_running() {
+    use std::time::{Duration, Instant};
+    let base = std::env::temp_dir().join(format!("skate-mods-audio-reload-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let (root, prefs) = (base.join("mods"), base.join("prefs"));
+    let d = root.join("tests.audio");
+    std::fs::create_dir_all(d.join("audio")).unwrap();
+    std::fs::write(d.join("mod.json"), r#"{"id":"tests.audio","api":2,"name":"t","version":"1.0.0","author":"t","description":"t","entry":"main.lua"}"#).unwrap();
+    std::fs::write(d.join("main.lua"), "return { on_load = function() sdk.log('loaded') end }").unwrap();
+    std::fs::write(d.join("audio/a.wav"), b"one").unwrap();
+    std::fs::write(d.join("audio/other.txt"), b"x").unwrap();
+    std::fs::write(d.join("audio.json"), r#"{"version":1,"replace":{"ambience":{"04_dt_main":"audio/a.wav"}}}"#).unwrap();
+    let mut m = crate::Manager::new(root, prefs);
+    m.scan(true);
+    let loads = |m: &crate::Manager| m.commands.iter().filter(|(_, c)| matches!(c, crate::Command::Log { .. })).count();
+    assert!(m.packages["tests.audio"].running(), "{:?}", m.diagnostics);
+    assert_eq!(loads(&m), 1);
+    // The scan debounce: a change is taken once it held for 750 ms (scans 500 ms apart).
+    let settle = |m: &mut crate::Manager| {
+        for _ in 0..2 {
+            m.last_scan = Instant::now() - Duration::from_secs(2);
+            m.scan(false);
+            std::thread::sleep(Duration::from_millis(800));
+        }
+        m.last_scan = Instant::now() - Duration::from_secs(2);
+        m.scan(false);
+    };
+    std::fs::write(d.join("audio.json"), r#"{"version":1,"replace":{"ambience":{"04_dt_main":"audio/a.wav","04_dt_alt":"audio/b.wav"}}}"#).unwrap();
+    settle(&mut m);
+    let p = m.packages.get_mut("tests.audio").unwrap();
+    assert!(p.running());
+    assert_eq!(p.take_audio_changes(), Some(vec!["audio.json".to_owned()]));
+    assert_eq!(p.take_audio_changes(), None, "taken once");
+    assert_eq!(loads(&m), 1, "the script was not restarted");
+    // A file the new audio.json names (new) and one the old named: audio only.
+    std::fs::write(d.join("audio/b.wav"), b"two").unwrap();
+    std::fs::write(d.join("audio/a.wav"), b"uno").unwrap();
+    settle(&mut m);
+    let mut changes = m.packages.get_mut("tests.audio").unwrap().take_audio_changes().unwrap();
+    changes.sort();
+    assert_eq!(changes, ["audio/a.wav", "audio/b.wav"]);
+    assert_eq!(loads(&m), 1);
+    // Anything else: the mod reloads as before.
+    std::fs::write(d.join("audio/other.txt"), b"y").unwrap();
+    settle(&mut m);
+    assert_eq!(loads(&m), 2, "a full reload");
+    assert_eq!(m.packages.get_mut("tests.audio").unwrap().take_audio_changes(), None);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn input_reads_controller_identity_and_accepts_action_keys() {
+    let root = std::env::temp_dir().join(format!("skate-input-api-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        root.join("main.lua"),
+        r#"
+ return {
+ on_load=function()
+  assert(sdk.capabilities.controllers==1 and sdk.capabilities.action_ids==1)
+  assert(sdk.input.controller()==nil and sdk.input.controller(2)==nil)
+  assert(sdk.input.action_ids.a==80 and sdk.input.action_ids.left_stick_x==64 and sdk.input.action_ids.b==81)
+  sdk.input.override_action('a',1)
+  sdk.input.override_action('right_stick_y',-0.5)
+  sdk.input.override_action(78,nil)
+ end,
+ on_update=function()
+  local active=sdk.input.controller()
+  assert(active.family=='xbox_elite' and active.vendor_id==0x045e and active.product_id==0x0b22)
+  assert(active.paddles==0 and active.hardware_paddles==4 and active.backend=='sdl')
+  assert(active.face_labels[1]=='A' and active.summary~=nil)
+  assert(sdk.input.controller(0)==nil)
+  local all=sdk.input.controllers()
+  assert(all.active==1 and all.slots[2].family=='xbox_elite' and all.slots[1]==nil)
+  assert(sdk.engine.read('input').controllers.active==1)
+  assert(sdk.input.action('a')==0.25 and sdk.input.action(80)==0.25)
+ end,
+ on_event=function(e)
+  if e.bad=='key' then sdk.input.override_action('jump',1) end
+  if e.bad=='slot' then sdk.input.controller(4) end
+ end
+ }"#,
+    )
+    .unwrap();
+    let manifest:Manifest=serde_json::from_value(json!({"id":"tests.input","api":2,"name":"test","version":"1","author":"test","description":"test","entry":"main.lua"})).unwrap();
+    let mut vm = Vm::new(&root, &manifest, &BTreeMap::new(), &json!({})).unwrap();
+    let commands = vm.call("on_load", json!({}), &json!({})).unwrap();
+    let overrides: Vec<_> = commands.iter().filter_map(|c| match c {
+        Command::InputOverride { action, value } => Some((*action, *value)),
+        _ => None,
+    }).collect();
+    assert_eq!(overrides, [(80, Some(1.0)), (68, Some(-0.5)), (78, None)]);
+    let mut actions = [0.0f32; 18];
+    actions[16] = 0.25;
+    let elite = json!({"family":"xbox_elite","name":"Xbox One Elite 2 Controller","vendor_id":0x045e,"product_id":0x0b22,
+        "backend":"sdl","driver":"XInput#0","paddles":0,"hardware_paddles":4,"prompt_style":"xbox",
+        "face_labels":["A","B","X","Y"],"summary":"Xbox One Elite 2 Controller [Xbox Elite]"});
+    vm.call("on_update", json!({"dt":0.016}),
+        &json!({"actions":actions,"controllers":{"active":1,"slots":[null,elite,null,null]}})).unwrap();
+    // An unknown action key and a slot outside 0..3 are Lua errors, not commands.
+    for bad in ["key", "slot"] {
+        let error = vm.call("on_event", json!({"bad":bad}), &json!({})).unwrap_err();
+        assert!(error.contains(if bad == "key" { "unknown action key jump" } else { "controller slot must be 0..3" }), "{error}");
+    }
+    std::fs::remove_file(root.join("main.lua")).unwrap();
+    std::fs::remove_dir(root).unwrap();
+}
